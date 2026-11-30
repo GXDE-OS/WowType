@@ -731,6 +731,12 @@ pub struct Session<'e> {
     backspace_prev: Option<Option<char>>,
     /// 上一个键（修饰键不算）时外壳报的光标前的字；没带 [`key_hints::SURROUNDING`] 是 None。
     reported_prev: Option<Option<char>>,
+    /// 数字后面按了这个标点、保持半角交给应用的（3,000 的逗号，#336）。认「退格重打」用：
+    /// 只有一个键的寿命，别的键一来就清掉。
+    numeric_halfwidth: Option<char>,
+    /// 上一个键的退格删掉的正是那个半角标点（#336）：紧接着再按同一个标点键时当前面没有数字，
+    /// 出中文标点。删掉重打来回几次都算，按了别的键、换了输入框才清掉。
+    halfwidth_undone: Option<char>,
     /// 会话上屏那一下外壳报的光标前的字（#295）。有的应用（Electron 系）报周围文字慢好几拍，
     /// 上屏以后的键报来的还是上屏之前的那个字：只要还和它一样、又和会话自己记的上一个字不一样，
     /// 就是应用还没跟上，用会话自己记的。报来的变了（跟上了，或者光标真的挪了）就照常信应用的；
@@ -812,6 +818,8 @@ impl Default for Session<'_> {
             last_char: None,
             backspace_prev: None,
             reported_prev: None,
+            numeric_halfwidth: None,
+            halfwidth_undone: None,
             commit_prev: None,
             hints: 0,
             mode: Mode::Chinese,
@@ -950,6 +958,16 @@ impl<'e> Session<'e> {
         // 原来那个字后面也会这样当，到下一次上屏为止。光标前没有字的不算：空的输入框里上屏、
         // 应用又把它清空了（聊天框点了发送）很常见，那时上文要作废
         let modifier_key = is_modifier_keysym(key.keysym);
+        // #336：数字后面按标点保持半角（3,000），紧接着退格删掉它、再按同一个键 —— 这一次当没有数字
+        // 在前面，出中文标点（1，）。删掉重打的「不要半角」不算完：把中文标点删掉再按同一个键还是中文，
+        // 直到按了别的键
+        let kept_halfwidth = if modifier_key { self.numeric_halfwidth } else { self.numeric_halfwidth.take() };
+        let undone = if modifier_key { self.halfwidth_undone } else { self.halfwidth_undone.take() };
+        let retyped = char::from_u32(key.keysym).filter(|&c| {
+            key.action == KeyAction::None
+                && key.modifiers & (modifier::CTRL | modifier::ALT | modifier::SUPER) == 0
+                && undone == Some(c)
+        });
         let reported = (key.hints & key_hints::SURROUNDING != 0).then_some(key.prev_char);
         let lagging = key.prev_char.is_some()
             && self.commit_prev == reported
@@ -998,6 +1016,12 @@ impl<'e> Session<'e> {
         if key.prev_char.is_some() || surrounding {
             self.last_char = key.prev_char;
         }
+        if retyped.is_some() {
+            // 退格重打的那一下不按数字算（#336）：应用报来的还是那个数字，用户明摆着不要半角。
+            // 再退格删掉这个中文标点、又按同一个键，还是中文
+            self.last_char = None;
+            self.halfwidth_undone = retyped;
+        }
         if surrounding {
             self.check_context(key.prev_char);
         }
@@ -1018,6 +1042,11 @@ impl<'e> Session<'e> {
             if key.keysym == keysym::BACKSPACE && !self.composing() {
                 self.backspace_prev = Some(reported.flatten().or(key.prev_char));
                 self.last_char = None;
+                // 删掉的正是刚交给应用的那个半角标点：重打同一个键时出中文标点（#336）。
+                // 应用报了周围文字就核对一下，报的不是它说明光标早挪走了，不算。
+                // 删的是那个中文标点时接着认：删掉重打还没过去
+                self.halfwidth_undone =
+                    undone.or(kept_halfwidth.filter(|&c| !surrounding || key.prev_char == Some(c)));
             }
             // 应用自己会打上的字（数字、半角标点、英文模式的字母）会话记了；别的键（方向键、退格、回车、
             // 快捷键）以后光标前是什么会话不知道，报来的不再当成慢了的
@@ -2370,6 +2399,13 @@ impl<'e> Session<'e> {
                 true
             }
             None => {
+                // 数字写法里的标点由应用自己打上半角（3,000）：记下来，好认「退格重打」（#336）
+                if self.config.punct_style == PunctStyle::Fullwidth
+                    && self.last_char.is_some_and(|p| p.is_ascii_digit())
+                    && crate::symbols::numeric_punct(c)
+                {
+                    self.numeric_halfwidth = Some(c);
+                }
                 self.last_char = Some(c);
                 false
             }
@@ -3132,6 +3168,9 @@ impl<'e> Session<'e> {
             self.set_context("");
             self.prev_char = None;
             self.last_char = None;
+            // 光标挪到别的输入框了：数字后面那个半角标点的「退格重打」（#336）不算了
+            self.numeric_halfwidth = None;
+            self.halfwidth_undone = None;
             // 工具栏、表情面板跟着编辑区一起收：失去焦点后面板已经看不见了，会话里还开着的话，
             // 回来打的字母进了表情搜索，空格和数字上屏的是表情，单按 Shift 也切不了中英文
             self.close_tool();

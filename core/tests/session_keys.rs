@@ -1709,6 +1709,53 @@ fn punctuation_after_digit_stays_ascii() {
     assert_eq!(type_keys(&mut session, ")").commit.as_deref(), Some("）"));
 }
 
+/// #336：数字后面按标点保持半角（1,000 的逗号），紧接着退格删掉它、再按同一个键 —— 用户明摆着
+/// 不要半角，这次出中文标点（1，）。删掉重打来回几次都算，按了别的键才回到半角。
+#[test]
+fn retyping_punct_after_backspace_gives_fullwidth() {
+    use wowtype_core::session::key_hints::SURROUNDING;
+    let key = |c: char, prev: Option<char>| key_after(c, prev, SURROUNDING);
+    let bs = |prev: Option<char>| Key { prev_char: prev, hints: SURROUNDING, ..Key::press(keysym::BACKSPACE) };
+
+    // 1 , 退格 , → 1，
+    let mut session = with(engine());
+    assert!(!session.key(&key(',', Some('1'))).handled, "数字后面第一次还是半角（1,000）");
+    assert!(!session.key(&bs(Some(','))).handled, "退格交给应用");
+    let frame = session.key(&key(',', Some('1')));
+    assert_eq!((frame.commit.as_deref(), frame.cursor_delta), (Some("，"), 0), "退格重打：中文逗号");
+    // 中文逗号也不要了，退格删掉再按一次还是中文逗号（按了别的键才回到半角）
+    assert!(!session.key(&bs(Some('，'))).handled);
+    assert_eq!(session.key(&key(',', Some('1'))).commit.as_deref(), Some("，"), "还是中文逗号");
+
+    // 通用解法，别的数字写法里的标点一样：3.14 的点、20:22 的冒号、3~5 的波浪号
+    for (c, full) in [('.', "。"), (':', "："), ('~', "～")] {
+        let mut session = with(engine());
+        assert!(!session.key(&key(c, Some('3'))).handled, "{c}");
+        assert!(!session.key(&bs(Some(c))).handled, "{c}");
+        assert_eq!(session.key(&key(c, Some('3'))).commit.as_deref(), Some(full), "退格重打 {c}");
+    }
+
+    // 中间隔了别的键就不算（用户没说不要半角）
+    let mut session = with(engine());
+    assert!(!session.key(&key(',', Some('1'))).handled);
+    assert!(!session.key(&bs(Some(','))).handled);
+    assert!(!session.key(&key('3', Some('1'))).handled, "又打了个数字");
+    assert!(!session.key(&key(',', Some('3'))).handled, "3 后面照旧半角");
+
+    // 没有中文写法的符号退格重打也没用：% 只有半角（50%）
+    let mut session = with(engine());
+    assert!(!session.key(&key('%', Some('5'))).handled);
+    assert!(!session.key(&bs(Some('%'))).handled);
+    assert!(!session.key(&key('%', Some('5'))).handled);
+
+    // 半角样式：本来就都是半角，一字不变
+    let mut session = with(engine());
+    session.configure(Config { punct_style: PunctStyle::Halfwidth, ..Config::default() });
+    assert!(!session.key(&key(',', Some('1'))).handled);
+    assert!(!session.key(&bs(Some(','))).handled);
+    assert!(!session.key(&key(',', Some('1'))).handled);
+}
+
 #[test]
 fn quotes_alternate_per_session() {
     let mut a = with(engine());
