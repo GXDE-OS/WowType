@@ -337,6 +337,20 @@ impl Engine {
 
     /// 带时间戳的 [`Engine::record_selection_with_pinyin`]。
     pub fn record_selection_with_pinyin_at(&self, word: &str, pinyin: Option<&str>, at_ms: u64) {
+        self.record_selection_reading(word, pinyin, at_ms, true);
+    }
+
+    pub(crate) fn record_candidate_selection(&self, word: &str, pinyin: &str) {
+        self.record_selection_reading(word, Some(pinyin), now_ms(), false);
+    }
+
+    fn record_selection_reading(
+        &self,
+        word: &str,
+        pinyin: Option<&str>,
+        at_ms: u64,
+        legacy_shuangpin: bool,
+    ) {
         let word = &self.lexicon_form(word);
         let heat = self.record_selection_at(word, at_ms);
         if !self.config.auto_learn || word.is_empty() {
@@ -344,6 +358,14 @@ impl Engine {
         }
         let Some(pinyin) = pinyin.filter(|p| !p.trim().is_empty()) else {
             return;
+        };
+        // 旧前端可能传双拼键串（如 vsgo）。会话传的候选读音已是全拼，xian 不能再解成 xi an。
+        let decoded;
+        let pinyin = if legacy_shuangpin && self.config.shuangpin && !pinyin.trim().contains(' ') {
+            decoded = crate::shuangpin::to_full_pinyin(self.config.shuangpin_scheme, pinyin.trim());
+            decoded.as_str()
+        } else {
+            pinyin
         };
         let threshold = f64::from(self.config.auto_learn_threshold.max(1));
         if reached(heat, threshold) {
@@ -355,20 +377,13 @@ impl Engine {
 
     /// 学到的词收进用户词库。heat 是选用热度，决定频次。
     fn add_learned_word(&self, word: &str, pinyin: &str, heat: f64) {
-        // 候选带的拼音已经是全拼（双拼也翻好了）；以前的前端会传双拼键位串（如 "vsgo"），
-        // 那样的要先展开，否则用户词会带着一串无效音节存进去，永远也打不出来。
-        let pinyin = if self.config.shuangpin && !pinyin.trim().contains(' ') {
-            crate::shuangpin::to_full_pinyin(self.config.shuangpin_scheme, pinyin.trim())
-        } else {
-            pinyin.to_string()
-        };
         if pinyin.trim().is_empty() {
             return;
         }
         // 频次随选用次数增长但有上限，避免用户词压过通用高频词
         let freq = (1000.0 * heat.round().max(1.0)).min(50_000.0);
         let before = self.lexicon.entry(word);
-        if self.lexicon.add(&pinyin, word, freq).is_ok() {
+        if self.lexicon.add(pinyin, word, freq).is_ok() {
             self.journal(vec![learn::Change::UserWord {
                 word: word.to_string(),
                 before,
@@ -393,7 +408,7 @@ impl Engine {
         let word = &self.lexicon_form(word);
         // 超过四个字的多半是先选句首词、再选剩下的长句，不是要造的词：照常按次数学
         if word.chars().count() > COMPOSED_WORD_MAX_CHARS {
-            self.record_selection_with_pinyin_at(word, Some(pinyin), at_ms);
+            self.record_selection_reading(word, Some(pinyin), at_ms, false);
             return;
         }
         let heat = self.record_selection_at(word, at_ms);
@@ -1324,7 +1339,7 @@ impl Engine {
         let mut result = if self.config.shuangpin {
             self.shuangpin_candidates(raw, at_ms)?
         } else {
-            self.pinyin_candidates(raw, None, true, None, at_ms)?
+            self.pinyin_candidates(raw, None, None, None, at_ms)?
         };
         self.prepend_custom_codes(raw, &mut result);
         if let Ok(mut last) = self.last_words.write() {
@@ -1371,7 +1386,7 @@ impl Engine {
         result.splice(0..0, front);
     }
 
-    /// 双拼：先把键翻成全拼（`vsgo` -> `zhong'guo`），再走全拼那一套，
+    /// 双拼：按键对确定音节，用这些音节查词并和全拼共用排序流程，
     /// 最后把候选用掉的全拼字节数换回双拼键的字节数。
     fn shuangpin_candidates(&self, raw: &str, at_ms: u64) -> Result<Vec<Candidate>> {
         let display = raw.trim();
@@ -1383,7 +1398,7 @@ impl Engine {
             if let Some(abbrev) = &abbrev {
                 // 按双拼读不通、每个键都是声母（sm）：当全拼的简拼 s'm 打，和全拼打 sm 一样
                 let mut result =
-                    self.pinyin_candidates(&abbrev.pinyin, Some(display), false, None, at_ms)?;
+                    self.pinyin_candidates(&abbrev.pinyin, Some(display), None, None, at_ms)?;
                 map_shuangpin_consumed(&mut result, abbrev, raw, display.len(), leading);
                 return Ok(result);
             }
@@ -1397,12 +1412,11 @@ impl Engine {
         };
         // 双拼里每个音节固定两键：配成对的音节已经打全，不能再当前缀补成别的音节
         // （lo'ji 的 ji 不是 jiu 的前缀）；只有奇数键末尾悬空的声母才需要补全（vsg -> zhong'g）。
-        let completion = display
+        let pairs = display
             .bytes()
             .filter(|&b| scheme.is_key(b.to_ascii_lowercase()))
             .count()
-            % 2
-            == 1;
+            / 2;
         // 有重码（lo / luo）时，各读法的束搜索结果在这里按分数合并，再一起走全拼后面那套按位置排的
         // 步骤（选过的提前、原始串和英文的位置、整句和句首词的穿插、翻页长尾）。不能等排完再按分数
         // 重排或尾追加：重排会把这些位置全打乱，尾追加会让前一组的长尾把候选数填满（#226：loji 里
@@ -1414,7 +1428,8 @@ impl Engine {
             let mut best: Option<(usize, f64)> = None;
             let mut merged = Vec::new();
             for (i, v) in variants.iter().enumerate() {
-                let found = self.query_plain(&v.pinyin.to_ascii_lowercase(), completion, at_ms)?;
+                let graph = SyllableGraph::from_shuangpin(&v.pinyin, pairs);
+                let found = self.query_shuangpin(&graph, at_ms)?;
                 let top = found.first().map_or(f64::NEG_INFINITY, |c| c.score);
                 if best.is_none_or(|(_, s)| top > s) {
                     best = Some((i, top));
@@ -1431,8 +1446,14 @@ impl Engine {
             // 第一名所在的读法当主读法：句首词、翻页长尾和用掉的键数都按它算
             (&variants[best.map_or(0, |b| b.0)], Some(merged))
         };
-        let mut result =
-            self.pinyin_candidates(&primary.pinyin, Some(display), completion, found, at_ms)?;
+        let graph = SyllableGraph::from_shuangpin(&primary.pinyin, pairs);
+        let mut result = self.pinyin_candidates(
+            &primary.pinyin,
+            Some(display),
+            Some(&graph),
+            found,
+            at_ms,
+        )?;
         map_shuangpin_consumed(&mut result, primary, raw, display.len(), leading);
         if let Some(abbrev) = abbrev.filter(|a| a.ends.len() <= SHUANGPIN_ABBREV_MAX_KEYS) {
             self.add_shuangpin_abbrev_words(&abbrev, raw, display, leading, &mut result, at_ms)?;
@@ -1460,7 +1481,7 @@ impl Engine {
         };
         if !result.iter().any(known) {
             let mut front =
-                self.pinyin_candidates(&abbrev.pinyin, Some(display), false, None, at_ms)?;
+                self.pinyin_candidates(&abbrev.pinyin, Some(display), None, None, at_ms)?;
             map_shuangpin_consumed(&mut front, abbrev, raw, display.len(), leading);
             front.retain(|c| !result.iter().any(|r| r.text == c.text));
             result.splice(0..0, front);
@@ -1498,13 +1519,13 @@ impl Engine {
     }
 
     /// 全拼的完整流程。`raw_display` 给了的话（双拼），原始串候选用它而不是 raw。
-    /// `completion` 控制末音节前缀补全：双拼配成对的音节已打全，只有悬空声母才开。
+    /// `shuangpin_graph` 给了的话，整句、句首词和翻页候选共用双拼的音节边界。
     /// `found` 给了的话（双拼几种读法合并好的束搜索结果）不再查一遍，直接接着排。
     fn pinyin_candidates(
         &self,
         raw: &str,
         raw_display: Option<&str>,
-        completion: bool,
+        shuangpin_graph: Option<&SyllableGraph>,
         found: Option<Vec<Candidate>>,
         at_ms: u64,
     ) -> Result<Vec<Candidate>> {
@@ -1512,7 +1533,10 @@ impl Engine {
         let normalized = display.to_ascii_lowercase();
         let mut result = match found {
             Some(found) => found,
-            None => self.query_plain(&normalized, completion, at_ms)?,
+            None => match shuangpin_graph {
+                Some(graph) => self.query_shuangpin(graph, at_ms)?,
+                None => self.query_plain(&normalized, raw_display.is_none(), at_ms)?,
+            },
         };
 
         protect_exact_input(&mut result);
@@ -1536,8 +1560,10 @@ impl Engine {
         }
         if self.config.prefix_candidates > 0 {
             let leading = raw.len() - raw.trim_start().len();
-            let mut prefix = self.prefix_candidates(&normalized)?;
-            let _ = prefix_on_syllable_boundaries(&result, &normalized, &mut prefix);
+            let mut prefix = self.prefix_candidates(&normalized, shuangpin_graph)?;
+            if shuangpin_graph.is_none() {
+                let _ = prefix_on_syllable_boundaries(&result, &normalized, &mut prefix);
+            }
             for candidate in &mut prefix {
                 candidate.consumed = leading + letters_to_bytes(display, candidate.consumed);
                 if self.config.traditional {
@@ -1548,8 +1574,10 @@ impl Engine {
                     }
                 }
             }
-            if let Some(head) = sentence_head(&result, &normalized) {
-                let mut head = head;
+            if let Some(mut head) = sentence_head(&result, &normalized).filter(|head| {
+                shuangpin_graph
+                    .is_none_or(|graph| graph.input().forced_boundaries.contains(&head.consumed))
+            }) {
                 head.text = self.shown_text(&head.text);
                 head.consumed = leading + letters_to_bytes(display, head.consumed);
                 prefix.insert(0, head);
@@ -1557,7 +1585,13 @@ impl Engine {
             compose_candidates(&mut result, prefix, self.config.max_candidates.max(1));
         }
         if self.config.more_candidates {
-            self.append_more_candidates(raw, display, &normalized, completion, &mut result)?;
+            self.append_more_candidates(
+                raw,
+                &normalized,
+                shuangpin_graph,
+                raw_display.is_none(),
+                &mut result,
+            )?;
         }
         Ok(result)
     }
@@ -1565,37 +1599,20 @@ impl Engine {
     /// 句首词候选：从输入开头起、但没有用完整个输入的词。
     ///
     /// candidate.consumed 先存「用掉的字母数」，由调用方换算成字节。
-    fn prefix_candidates(&self, normalized: &str) -> Result<Vec<Candidate>> {
-        let Ok(parsed) = parse(normalized) else {
-            return Ok(Vec::new());
-        };
-        if parsed.len() < 2 {
-            return Ok(Vec::new());
-        }
-        let typo = self.config.typo_correction && !self.config.shuangpin;
-        let full = SyllableGraph::build(
-            &parsed,
-            GraphOptions {
-                mode: GraphMode::Full,
-                allow_erhua: true,
-                typo,
-                completion: false,
-            },
-        );
-        let graph = if full.has_exact_path() || !self.config.jianpin_fallback {
-            full
+    fn prefix_candidates(
+        &self,
+        normalized: &str,
+        shuangpin_graph: Option<&SyllableGraph>,
+    ) -> Result<Vec<Candidate>> {
+        let pinyin_graph;
+        let graph = if let Some(shuangpin_graph) = shuangpin_graph {
+            shuangpin_graph
         } else {
-            let completion_explains = SyllableGraph::build(
-                &parsed,
-                GraphOptions {
-                    mode: GraphMode::Full,
-                    allow_erhua: true,
-                    typo: false,
-                    completion: true,
-                },
-            )
-            .has_path_without_typo();
-            abbrev_graph(&parsed, completion_explains).unwrap_or(full)
+            let Some(graph) = self.pinyin_word_graph(normalized, false, true) else {
+                return Ok(Vec::new());
+            };
+            pinyin_graph = graph;
+            &pinyin_graph
         };
         let fuzzy_view;
         let lexicon: &dyn Lexicon = if self.config.fuzzy {
@@ -1609,7 +1626,7 @@ impl Engine {
             self.lexicon.as_ref()
         };
         let words = crate::beam::first_words(
-            &graph,
+            graph,
             lexicon,
             &self.config.beam,
             self.config.prefix_candidates,
@@ -1636,6 +1653,43 @@ impl Engine {
             .collect())
     }
 
+    /// 全拼候选补词用的图。查句首词时只用补全来判断是否需要简拼。
+    fn pinyin_word_graph(
+        &self,
+        normalized: &str,
+        completion: bool,
+        prefix_only: bool,
+    ) -> Option<SyllableGraph> {
+        let parsed = parse(normalized).ok()?;
+        if parsed.is_empty() || (prefix_only && parsed.len() < 2) {
+            return None;
+        }
+        let options = GraphOptions {
+            mode: GraphMode::Full,
+            allow_erhua: true,
+            typo: self.config.typo_correction && !self.config.shuangpin,
+            completion,
+        };
+        let full = SyllableGraph::build(&parsed, options);
+        if full.has_exact_path() || !self.config.jianpin_fallback {
+            return Some(full);
+        }
+        let completion_explains = if prefix_only {
+            SyllableGraph::build(
+                &parsed,
+                GraphOptions {
+                    typo: false,
+                    completion: true,
+                    ..options
+                },
+            )
+            .has_path_without_typo()
+        } else {
+            full.has_path_without_typo()
+        };
+        Some(abbrev_graph(&parsed, completion_explains).unwrap_or(full))
+    }
+
     /// 翻页用的长尾：前面几页之后，把输入能对上的词全补上，直到 `max_candidates`。
     ///
     /// 顺序：整个输入的同音词（按词频）→ 句首词（长的在前）→ 第一个音节的常用单字 →
@@ -1648,33 +1702,22 @@ impl Engine {
     fn append_more_candidates(
         &self,
         raw: &str,
-        display: &str,
         normalized: &str,
+        shuangpin_graph: Option<&SyllableGraph>,
         completion: bool,
         result: &mut Vec<Candidate>,
     ) -> Result<()> {
         let max = self.config.max_candidates.max(1);
-        let Ok(parsed) = parse(normalized) else {
-            return Ok(());
-        };
-        if parsed.is_empty() {
-            return Ok(());
-        }
-        let typo = self.config.typo_correction && !self.config.shuangpin;
-        let full = SyllableGraph::build(
-            &parsed,
-            GraphOptions {
-                mode: GraphMode::Full,
-                allow_erhua: true,
-                typo,
-                completion,
-            },
-        );
-        let graph = if full.has_exact_path() || !self.config.jianpin_fallback {
-            full
+        let display = raw.trim();
+        let pinyin_graph;
+        let graph = if let Some(shuangpin_graph) = shuangpin_graph {
+            shuangpin_graph
         } else {
-            let completion_explains = full.has_path_without_typo();
-            abbrev_graph(&parsed, completion_explains).unwrap_or(full)
+            let Some(graph) = self.pinyin_word_graph(normalized, completion, false) else {
+                return Ok(());
+            };
+            pinyin_graph = graph;
+            &pinyin_graph
         };
         let fuzzy_view;
         let lexicon: &dyn Lexicon = if self.config.fuzzy {
@@ -1687,7 +1730,7 @@ impl Engine {
         } else {
             self.lexicon.as_ref()
         };
-        let words = crate::beam::all_first_words(&graph, lexicon, &self.config.beam, max);
+        let words = crate::beam::all_first_words(graph, lexicon, &self.config.beam, max);
         if words.is_empty() {
             return Ok(());
         }
@@ -1738,12 +1781,16 @@ impl Engine {
             }
         }
         // 句首词只留在音节边界上的（不把一个音节拆开）
-        let mut other_splits = prefix_on_syllable_boundaries(result, normalized, &mut heads);
-        if self.config.shuangpin {
-            // 双拼的音节边界由键对定死（ie | il 就是 che | chuang），不能换一种切法：
-            // 换切法的「撤出」[che chu] 只用掉 ie 两个键，选了它会多上屏一个字
-            other_splits.clear();
-        }
+        let other_splits = if shuangpin_graph.is_some() {
+            Vec::new()
+        } else {
+            let splits = prefix_on_syllable_boundaries(result, normalized, &mut heads);
+            if self.config.shuangpin {
+                Vec::new()
+            } else {
+                splits
+            }
+        };
         let leading = raw.len() - raw.trim_start().len();
         let mut seen: HashMap<String, ()> = result.iter().map(|c| (c.text.clone(), ())).collect();
         let converter = if self.config.traditional {
@@ -2042,6 +2089,15 @@ impl Engine {
             };
             candidates.remove(drop);
         }
+    }
+
+    fn query_shuangpin(&self, graph: &SyllableGraph, at_ms: u64) -> Result<Vec<Candidate>> {
+        let fuzzy = self.config.fuzzy;
+        let mut found = self.query_once(graph, at_ms, fuzzy)?;
+        if graph.edges_from(0).iter().any(|edge| edge.completion > 0) {
+            self.keep_exact_syllable(graph, &mut found, at_ms, fuzzy)?;
+        }
+        Ok(found)
     }
 
     /// 单条全拼输入的完整查询（精确 + 可选模糊音）。
@@ -5073,6 +5129,48 @@ mod tests {
         assert!(e.input("nihc").iter().any(|x| x.text == "你好"));
         // 学习时传进来的拼音是全拼
         assert!(e.input("nihk").iter().all(|x| x.text != "你好"));
+    }
+
+    #[test]
+    fn shuangpin_preserves_decoded_syllables() {
+        use crate::shuangpin::{encode, SCHEMES};
+        let mut e = engine(concat!(
+            "xi an\t西安\t900000\n",
+            "xian\t先\t30000\n",
+            "li a\t里阿\t900000\n",
+            "lia\t俩\t30000\n",
+            "che chuang ce\t车窗测\t30000\n",
+            "che chu ang ce\t撤出昂测\t900000\n",
+        ));
+        e.set_shuangpin(true);
+        for scheme in SCHEMES {
+            e.set_shuangpin_scheme(scheme);
+            let keys = |pinyin: &str| -> String {
+                pinyin
+                    .split_whitespace()
+                    .flat_map(|s| encode(scheme, s)[0])
+                    .map(char::from)
+                    .collect()
+            };
+            for (reading, expected, rejected) in [
+                ("xi an", "西安", "先"),
+                ("xian", "先", "西安"),
+                ("li a", "里阿", "俩"),
+                ("lia", "俩", "里阿"),
+                ("che chuang ce", "车窗测", "撤出昂测"),
+            ] {
+                let input = keys(reading);
+                let candidates = e.input(&input);
+                assert!(
+                    candidates.iter().any(|c| c.text == expected && c.consumed == input.len()),
+                    "{scheme:?} {input}: {candidates:?}"
+                );
+                assert!(
+                    candidates.iter().all(|c| c.text != rejected),
+                    "{scheme:?} {input}: {candidates:?}"
+                );
+            }
+        }
     }
 
     #[test]
