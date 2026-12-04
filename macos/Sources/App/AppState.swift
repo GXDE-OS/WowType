@@ -135,6 +135,7 @@ final class AppState: NSObject {
     private(set) var stats: OpaquePointer?
 
     private override init() {
+        super.init()
         RecentEmoji.shared.path = supportDir.appendingPathComponent("emoji-recent.txt").path
         let statsPath = supportDir.appendingPathComponent("stats.json").path
         stats = wowtype_stats_new(statsPath)
