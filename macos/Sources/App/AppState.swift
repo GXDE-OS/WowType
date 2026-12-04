@@ -72,7 +72,9 @@ final class AppState: NSObject {
         }
     }
 
-    /// 最近启用的输入控制器（最近用过的输入框）：外部命令切模式切的是它
+    /// 最近启用的输入控制器（最近用过的输入框）：外部命令切模式切的是它。
+    /// 程序化切走的兜底也只收它（见 finalizeIfSwitchedAway）：macOS 的输入源是全局的，
+    /// 被切走时正用着 WowType 的输入框一定是最近用的这个；别的输入框的组字靠系统正常的停用收尾
     weak var activeController: WowTypeInputController?
 
     /// 外部命令（WowType --mode）：request 是 zh、en、translate、toggle，空串只问。返回切完以后最近用过的输入框的模式；
