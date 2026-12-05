@@ -1,4 +1,4 @@
-wowtype (0.7.14) unstable; urgency=medium
+wowtype (0.7.16) unstable; urgency=medium
 
   * 与 core/Cargo.toml、fcitx5-addon 的 0.7.14 对应。
   * 新增 debian/ 目录：用 dpkg-buildpackage 构建 deb，产物与
