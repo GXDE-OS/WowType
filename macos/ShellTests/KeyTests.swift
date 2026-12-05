@@ -527,18 +527,20 @@ private func shuangpinTests() {
     }
 }
 
-/// 系统结束组字（commitComposition / 切走输入框 deactivateServer）：打的字母原样上屏，不带隔音符。
+/// 系统结束组字（commitComposition / 切走输入框 deactivateServer / 程序化切走的兜底 finalizeStrandedComposition）：
+/// 打的字母原样上屏，不带隔音符。
 private func commitCompositionTests() {
     func both(_ name: String, _ values: [String: String], _ keys: (TestController) -> Void, expect: String) {
-        for deactivate in [false, true] {
+        // macOS 26+ 别的进程切走输入法时 deactivateServer 不来，收尾走 finalizeStrandedComposition（#302）；
+        // 三条路的上屏和收起都要一样
+        for how in ["commitComposition", "deactivateServer", "finalizeStrandedComposition"] {
             let (c, f) = session(values)
             keys(c)
-            if deactivate {
-                c.deactivateServer(f)
-            } else {
-                c.commitComposition(f)
+            switch how {
+            case "deactivateServer": c.deactivateServer(f)
+            case "finalizeStrandedComposition": c.finalizeStrandedComposition()
+            default: c.commitComposition(f)
             }
-            let how = deactivate ? "deactivateServer" : "commitComposition"
             check(f.committed == expect && !f.committed.contains("'"), "\(how)：\(name) → \(expect)",
                   "上屏「\(f.committed)」 编辑区「\(f.markedText)」")
             check(f.markedText.isEmpty && panel == nil, "\(how)：\(name) 之后编辑区、候选框收起")
