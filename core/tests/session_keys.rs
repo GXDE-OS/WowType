@@ -4652,29 +4652,28 @@ fn toolbar_empty_page_still_swallows_keys() {
 
 #[test]
 fn keypad_decimal_and_operators_stay_halfwidth() {
-    // #364：小键盘的点和运算符是打数字用的，选了全角标点也给半角；主键盘的点照旧是句号
-    let mut session = with(engine());
-    let frame = session.key(&Key::press(keysym::KP_DECIMAL));
-    assert!(!frame.handled, "没在打字时交给应用自己打");
-    assert_eq!(frame.commit, None);
-    let mut session = with(engine());
-    assert_eq!(type_keys(&mut session, ".").commit.as_deref(), Some("。"));
-
-    // 打字途中：先上屏候选，再上屏半角的符号（以前不接这个键，拼音留在编辑区）
-    for (sym, c) in [
-        (keysym::KP_DECIMAL, '.'),
-        (keysym::KP_ADD, '+'),
-        (keysym::KP_SUBTRACT, '-'),
-        (keysym::KP_MULTIPLY, '*'),
-        (keysym::KP_DIVIDE, '/'),
+    // #364：小键盘的点和运算符是打数字用的，会话不换成中文标点，交给应用自己打半角
+    // （macOS、Windows 外壳把它们报成小键盘的键，和 fcitx5 一样）；主键盘的点照旧是句号
+    for sym in [
+        keysym::KP_DECIMAL,
+        keysym::KP_ADD,
+        keysym::KP_SUBTRACT,
+        keysym::KP_MULTIPLY,
+        keysym::KP_DIVIDE,
     ] {
+        let mut session = with(engine());
+        let frame = session.key(&Key::press(sym));
+        assert!(!frame.handled, "{sym:x}：没在打字时交给应用自己打");
+        assert_eq!(frame.commit, None);
+
+        // 打字途中会话不管（外壳吃掉这个键，编辑区和候选不动，key_harness 守着）
         let mut session = with(engine());
         type_keys(&mut session, "nihao");
         let frame = session.key(&Key::press(sym));
-        assert!(frame.handled, "{c}");
-        assert_eq!(frame.commit, Some(format!("你好{c}")));
-        assert!(!session.composing(), "{c}");
+        assert!(!frame.handled && frame.commit.is_none() && session.composing(), "{sym:x}");
     }
+    let mut session = with(engine());
+    assert_eq!(type_keys(&mut session, ".").commit.as_deref(), Some("。"));
 
     // V 模式的算式里照旧进算式
     let mut session = with(engine());
