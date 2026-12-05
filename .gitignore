@@ -58,7 +58,3 @@ nlrgpt2_nnlm.bin
 
 # Windows 输入法构建目录
 build/
-/.idea/.gitignore
-/.idea/modules.xml
-/.idea/vcs.xml
-/.idea/WowType.iml
