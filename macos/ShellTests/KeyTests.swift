@@ -23,6 +23,22 @@ func runKeyTests() {
     }
 
     do {
+        // #314：v + 空格开着工具栏时，按的数字、方向键不能打进输入框。微信（Qt）、IntelliJ（Java）这类应用在
+        // 输入法吃了键、可既没上屏也没有编辑区时自己再处理一遍这个键：工具栏开着时编辑区留着 v
+        let (c, f) = session()
+        f.handlesConsumedKeysWithoutMarkedText = true
+        type(c, "v")
+        press(c, .space)
+        check(panel != nil && f.markedText == "v", "v + 空格开着工具栏，编辑区留着 v", "「\(f.markedText)」")
+        for key in [Key.down, .up, .special(kVK_LeftArrow), .special(kVK_RightArrow), .char("2")] {
+            press(c, key)
+        }
+        check(f.text == "v" && f.inserted.isEmpty, "工具栏里按的方向键、数字没有打进输入框", "「\(f.text)」 \(f.inserted)")
+        press(c, .escape)
+        check(f.text.isEmpty && f.markedText.isEmpty, "Esc 收起工具栏，编辑区的 v 也收掉", "「\(f.text)」")
+    }
+
+    do {
         let (c, f) = session()
         type(c, "jintiantianqizhenbucuo")
         check(texts.first == "今天天气真不错", "长句整句第一个", "\(texts.prefix(3))")

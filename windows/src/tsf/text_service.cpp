@@ -608,7 +608,7 @@ bool TextService::processKeyDown(ITfContext *context, WPARAM wParam, LPARAM lPar
         eaten = composer_->handle(*key);
         if (!eaten) {
             // 交给应用的键也记下来（读不到光标前的字时，20:22 的冒号要知道前面是数字）；快捷键之后就不知道了
-            const auto ascii = key->ascii();
+            const auto ascii = key->typedAscii();
             lastInserted_ = key->hasShortcutModifier() || !ascii ? 0 : *ascii;
         }
     }

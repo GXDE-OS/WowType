@@ -470,6 +470,13 @@ do {
     check(optE == .char("e", .option), "Option+E 不用组合出来的字符")
     let del = translateKeyDown(keyCode: VirtualKey.backspace, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", cocoaFlags: 0)
     check(del == .key(Keysym.backspace), "退格")
+    // 小键盘的点和运算符报成小键盘的键（会话给半角，#364）；小键盘数字照旧是字符
+    let kpDot = translateKeyDown(keyCode: VirtualKey.keypadDecimal, characters: ".", charactersIgnoringModifiers: ".", cocoaFlags: 1 << 21)
+    check(kpDot?.keysym == Keysym.keypadDecimal && kpDot?.typedAscii == UInt8(ascii: "."), "小键盘的点")
+    let kpPlus = translateKeyDown(keyCode: VirtualKey.keypadPlus, characters: "+", charactersIgnoringModifiers: "+", cocoaFlags: 1 << 21)
+    check(kpPlus?.keysym == Keysym.keypadAdd && kpPlus?.ascii == nil, "小键盘的加号")
+    let kp3 = translateKeyDown(keyCode: 0x55, characters: "3", charactersIgnoringModifiers: "3", cocoaFlags: 1 << 21)
+    check(kp3?.keysym == UInt32(UInt8(ascii: "3")), "小键盘 3 还是数字 3")
     let arrow = translateKeyDown(keyCode: VirtualKey.down, characters: "\u{f701}", charactersIgnoringModifiers: "\u{f701}", cocoaFlags: 1 << 23)
     check(arrow == .key(Keysym.down), "方向键（带 numericPad / function 标志）")
     check(utf16Offset("你好a", byteOffset: 6) == 2, "UTF-8 偏移转 UTF-16")
@@ -1175,8 +1182,9 @@ do {
 withConfig({ _ in }) { c, client in
     type(c, "v")
     check(c.handle(.char(" ")) && c.openPanel == .menu, "v + 空格打开工具栏")
-    check(client.marked.isEmpty && client.committed.isEmpty && !c.isComposing, "打开工具栏时 v 不上屏、编辑区清掉",
-          client.committed)
+    // 编辑区留着 v（#314）：微信、IntelliJ 看到编辑区空了，会把工具栏吃掉的键再打进输入框
+    check(client.marked == "v" && client.committed.isEmpty && !c.isComposing, "打开工具栏时 v 不上屏、编辑区留着 v",
+          "「\(client.marked)」 \(client.committed)")
     check(client.page?.texts == ["剪贴板", "常用语", "符号", "表情"] && client.page?.vertical == true
               && client.page?.cursor == 0 && client.page?.expanded == false,
           "工具栏竖排四项", "\(client.page?.texts ?? [])")

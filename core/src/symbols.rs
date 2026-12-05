@@ -17,7 +17,9 @@ const fn s(text: &'static str, names: &'static [&'static str]) -> Symbol {
 /// 编号符号：展示文本、编号、拼音、中文名、类别名（拼音/中文）。
 ///
 /// 名字里带上类别和编号（`quan6`、`圆圈6`），单打类别列出整组，打编号精确命中；
-/// 也收拼音（`liuhao`、`liu`）和数字（`6`）。
+/// 也收「几号」的拼音（`liuhao`，打 `liu` 按前缀也找得到）。不收裸拼音（`liu`、`san`）和裸数字：
+/// 表情面板的搜索把名字完全对上的符号排在 emoji 前面，收了它们，搜 san、shi、wu
+/// 时一整页都是编号符号，emoji 被挤出去。
 macro_rules! numbered {
     ($text:literal, $num:literal, $pinyin:literal, $cn:literal, $group:literal, $group_cn:literal) => {
         s(
@@ -28,8 +30,6 @@ macro_rules! numbered {
                 concat!($group, $num),
                 concat!($group_cn, $num),
                 concat!($pinyin, "hao"),
-                $pinyin,
-                $num,
                 $cn,
             ],
         )
@@ -603,14 +603,25 @@ mod tests {
         assert_eq!(search("daidian20", 1)[0].text, "⒛");
         assert_eq!(search("luoma12", 1)[0].text, "Ⅻ");
         assert_eq!(search("luomaxiao12", 1)[0].text, "ⅻ");
-        // 打编号、拼音、中文名都行（#347）
-        assert_eq!(search("6", 1)[0].text, "⑥");
-        assert_eq!(search("liu", 1)[0].text, "⑥");
+        // 打编号、「几号」的拼音、中文名都行（#347）
+        assert_eq!(search("liuhao", 1)[0].text, "⑥");
+        assert!(search("liu", 20).iter().any(|sym| sym.text == "⑥"));
         assert_eq!(search("六号", 1)[0].text, "⑥");
         assert_eq!(search("圆圈6", 1)[0].text, "⑥");
         // 面板搜索只有字母，文档里的例子按面板能打出来的查
         assert_eq!(search("quan", 1)[0].text, "⓪");
         assert_eq!(search("luoma", 1)[0].text, "Ⅰ");
+    }
+
+    #[test]
+    fn numbered_symbols_do_not_claim_bare_pinyin_or_digits() {
+        // 表情面板里名字完全对上的符号排在 emoji 前面：编号符号要是收了 san、shi、6 这种名字，
+        // 搜这些拼音时一整页都是 ③❸⑶⒊Ⅲ，emoji 被挤出去
+        for q in ["yi", "er", "san", "si", "wu", "liu", "qi", "ba", "jiu", "shi", "ershi", "6", "12"] {
+            let exact: Vec<&str> =
+                SYMBOLS.iter().filter(|sym| sym.names.contains(&q)).map(|sym| sym.text).collect();
+            assert!(exact.is_empty(), "{q}: {exact:?}");
+        }
     }
 
     #[test]

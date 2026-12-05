@@ -124,7 +124,7 @@ dbus-send --session --dest=org.fcitx.Fcitx5 /controller \
 |---|---|
 | 剪贴板 | 最近复制过的文字，最新的在前，最多 20 条 |
 | 常用语 | [自定义词](#自定义词)，按 `custom.tsv` 里的顺序 |
-| 符号 | 全部内置符号；也能打拼音搜（`youjiantou` → →、`quan` → ⓪①…、`liu` → ⑥） |
+| 符号 | 全部内置符号；也能打拼音搜（`youjiantou` → →、`quan` → ⓪①…、`liuhao` 或 `quan6` → ⑥） |
 | 表情 | 和 `Super+.`（macOS 上是 `Control+.`）打开的表情面板一样 |
 
 数字键或方向键加空格/回车选择，退格返回上一层，Esc 关闭；工具栏开着时别的键不会打进应用，`Ctrl+C` 这类组合键会收起工具栏、交给应用。
