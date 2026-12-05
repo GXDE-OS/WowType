@@ -90,9 +90,13 @@ func session(_ values: [String: String] = [:], reliable: Bool = true) -> (TestCo
 @discardableResult
 func press(_ c: TestController, _ key: Key) -> Bool {
     let event = keyDown(key)
+    let insertedBefore = c.fake?.inserted.count
     let handled = c.handle(event, client: c.fake)
     if !handled {
         c.fake?.appHandles(event)
+    } else if let fake = c.fake, fake.handlesConsumedKeysWithoutMarkedText,
+              fake.markedText.isEmpty, fake.inserted.count == insertedBefore {
+        fake.appHandles(event)
     }
     return handled
 }

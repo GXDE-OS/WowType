@@ -1182,8 +1182,9 @@ do {
 withConfig({ _ in }) { c, client in
     type(c, "v")
     check(c.handle(.char(" ")) && c.openPanel == .menu, "v + 空格打开工具栏")
-    check(client.marked.isEmpty && client.committed.isEmpty && !c.isComposing, "打开工具栏时 v 不上屏、编辑区清掉",
-          client.committed)
+    // 编辑区留着 v（#314）：微信、IntelliJ 看到编辑区空了，会把工具栏吃掉的键再打进输入框
+    check(client.marked == "v" && client.committed.isEmpty && !c.isComposing, "打开工具栏时 v 不上屏、编辑区留着 v",
+          "「\(client.marked)」 \(client.committed)")
     check(client.page?.texts == ["剪贴板", "常用语", "符号", "表情"] && client.page?.vertical == true
               && client.page?.cursor == 0 && client.page?.expanded == false,
           "工具栏竖排四项", "\(client.page?.texts ?? [])")
