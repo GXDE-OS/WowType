@@ -165,6 +165,43 @@ impl SyllableGraph {
         }
     }
 
+    /// 双拼解码已经确定了每段的边界。只有没凑齐一对键的末段允许补全。
+    pub(crate) fn from_shuangpin(pinyin: &str, pairs: usize) -> Self {
+        let mut input = ParsedInput {
+            letters: Vec::with_capacity(pinyin.len()),
+            forced_boundaries: Vec::new(),
+            erhua_at: Vec::new(),
+        };
+        for syllable in pinyin.split('\'') {
+            if !input.letters.is_empty() {
+                input.forced_boundaries.push(input.len());
+            }
+            input.letters.extend_from_slice(syllable.as_bytes());
+        }
+        let mut edges = vec![Vec::new(); input.len() + 1];
+        let mut start = 0;
+        for (i, end) in input
+            .forced_boundaries
+            .iter()
+            .copied()
+            .chain(std::iter::once(input.len()))
+            .enumerate()
+        {
+            if let Some(syllable) = syllable_of(&input.letters[start..end]) {
+                add_edge(&mut edges, full_edge(start, end, syllable, false));
+            }
+            if i == pairs {
+                add_completion_edges(&input, start, &mut edges);
+            }
+            start = end;
+        }
+        Self {
+            input,
+            edges,
+            mode: GraphMode::Full,
+        }
+    }
+
     /// 输入长度（节点数 = len + 1）。
     pub fn len(&self) -> usize {
         self.input.len()
@@ -292,18 +329,22 @@ fn full_edge(start: usize, end: usize, syllable: Syllable, erhua: bool) -> Edge 
 fn build_completion_edges(input: &ParsedInput, edges: &mut [Vec<Edge>]) {
     let n = input.len();
     for start in n.saturating_sub(MAX_SYLLABLE_LEN - 1)..n {
-        if input.forced_between(start, n) {
-            continue;
+        if !input.forced_between(start, n) {
+            add_completion_edges(input, start, edges);
         }
-        let tail = &input.letters[start..n];
-        for text in crate::syllable::SYLLABLES {
-            let bytes = text.as_bytes();
-            if bytes.len() > tail.len() && bytes.starts_with(tail) {
-                if let Some(syllable) = syllable_of(bytes) {
-                    let mut edge = full_edge(start, n, syllable, false);
-                    edge.completion = (bytes.len() - tail.len()) as u8;
-                    add_edge(edges, edge);
-                }
+    }
+}
+
+fn add_completion_edges(input: &ParsedInput, start: usize, edges: &mut [Vec<Edge>]) {
+    let n = input.len();
+    let tail = &input.letters[start..n];
+    for text in crate::syllable::SYLLABLES {
+        let bytes = text.as_bytes();
+        if bytes.len() > tail.len() && bytes.starts_with(tail) {
+            if let Some(syllable) = syllable_of(bytes) {
+                let mut edge = full_edge(start, n, syllable, false);
+                edge.completion = (bytes.len() - tail.len()) as u8;
+                add_edge(edges, edge);
             }
         }
     }

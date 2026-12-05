@@ -453,6 +453,26 @@ fn insertion_order_emoji_keycap_date_time() {
 }
 
 #[test]
+fn shuangpin_learns_the_candidate_reading() {
+    let lexicon = MemoryLexicon::from_tsv_str("xian\t先\t90000\nxi an\t西安\t30000\n").unwrap();
+    let mut engine = Engine::new(Arc::new(lexicon), Arc::new(BigramLm::default()));
+    engine.set_shuangpin(true);
+    engine.set_shuangpin_scheme(wowtype_core::shuangpin::Scheme::Xiaohe);
+    engine.set_shuangpin_abbrev(false);
+    let mut session = Session::new();
+    session.set_engine(Some(&engine));
+    for _ in 0..8 {
+        assert_eq!(type_keys(&mut session, "xm<sp>").commit.as_deref(), Some("先"));
+    }
+    assert!(engine.user_words().iter().any(|(pinyin, word, _)| {
+        pinyin == "xian" && word == "先"
+    }));
+    type_keys(&mut session, "xian");
+    assert_eq!(texts(&mut session).first().map(String::as_str), Some("西安"));
+    assert!(!texts(&mut session).iter().any(|word| word == "先"));
+}
+
+#[test]
 fn shuangpin_display_and_date_key() {
     // key_harness：「双拼编辑区显示全拼」；双拼时日期时间看首选的拼音
     let lexicon: Arc<dyn Lexicon> = Arc::new(MemoryLexicon::from_tsv_str(LEXICON).unwrap());
