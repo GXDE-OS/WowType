@@ -4649,3 +4649,40 @@ fn toolbar_empty_page_still_swallows_keys() {
     assert!(frame.handled);
     assert_eq!(session.open_panel(), None);
 }
+
+#[test]
+fn keypad_decimal_and_operators_stay_halfwidth() {
+    // #364：小键盘的点和运算符是打数字用的，选了全角标点也给半角；主键盘的点照旧是句号
+    let mut session = with(engine());
+    let frame = session.key(&Key::press(keysym::KP_DECIMAL));
+    assert!(!frame.handled, "没在打字时交给应用自己打");
+    assert_eq!(frame.commit, None);
+    let mut session = with(engine());
+    assert_eq!(type_keys(&mut session, ".").commit.as_deref(), Some("。"));
+
+    // 打字途中：先上屏候选，再上屏半角的符号（以前不接这个键，拼音留在编辑区）
+    for (sym, c) in [
+        (keysym::KP_DECIMAL, '.'),
+        (keysym::KP_ADD, '+'),
+        (keysym::KP_SUBTRACT, '-'),
+        (keysym::KP_MULTIPLY, '*'),
+        (keysym::KP_DIVIDE, '/'),
+    ] {
+        let mut session = with(engine());
+        type_keys(&mut session, "nihao");
+        let frame = session.key(&Key::press(sym));
+        assert!(frame.handled, "{c}");
+        assert_eq!(frame.commit, Some(format!("你好{c}")));
+        assert!(!session.composing(), "{c}");
+    }
+
+    // V 模式的算式里照旧进算式
+    let mut session = with(engine());
+    type_keys(&mut session, "v1");
+    session.key(&Key::press(keysym::KP_ADD));
+    type_keys(&mut session, "2");
+    session.key(&Key::press(keysym::KP_DECIMAL));
+    type_keys(&mut session, "5");
+    assert_eq!(session.frame(false).preedit, "v1+2.5");
+    assert_eq!(texts(&mut session)[0], "3.5");
+}

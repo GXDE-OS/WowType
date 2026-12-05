@@ -470,6 +470,13 @@ do {
     check(optE == .char("e", .option), "Option+E 不用组合出来的字符")
     let del = translateKeyDown(keyCode: VirtualKey.backspace, characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", cocoaFlags: 0)
     check(del == .key(Keysym.backspace), "退格")
+    // 小键盘的点和运算符报成小键盘的键（会话给半角，#364）；小键盘数字照旧是字符
+    let kpDot = translateKeyDown(keyCode: VirtualKey.keypadDecimal, characters: ".", charactersIgnoringModifiers: ".", cocoaFlags: 1 << 21)
+    check(kpDot?.keysym == Keysym.keypadDecimal && kpDot?.typedAscii == UInt8(ascii: "."), "小键盘的点")
+    let kpPlus = translateKeyDown(keyCode: VirtualKey.keypadPlus, characters: "+", charactersIgnoringModifiers: "+", cocoaFlags: 1 << 21)
+    check(kpPlus?.keysym == Keysym.keypadAdd && kpPlus?.ascii == nil, "小键盘的加号")
+    let kp3 = translateKeyDown(keyCode: 0x55, characters: "3", charactersIgnoringModifiers: "3", cocoaFlags: 1 << 21)
+    check(kp3?.keysym == UInt32(UInt8(ascii: "3")), "小键盘 3 还是数字 3")
     let arrow = translateKeyDown(keyCode: VirtualKey.down, characters: "\u{f701}", charactersIgnoringModifiers: "\u{f701}", cocoaFlags: 1 << 23)
     check(arrow == .key(Keysym.down), "方向键（带 numericPad / function 标志）")
     check(utf16Offset("你好a", byteOffset: 6) == 2, "UTF-8 偏移转 UTF-16")

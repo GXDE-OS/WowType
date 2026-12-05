@@ -1487,6 +1487,10 @@ impl<'e> Session<'e> {
         {
             return self.english_key(key);
         }
+        // 小键盘的点和运算符一律半角（#364）
+        if let Some(c) = keypad_symbol(sym) {
+            return self.keypad_key(c);
+        }
         // 打拼音途中的隔音符（xi'an）下面单独处理；打五笔码时它是标点
         if let Some(c) = visible_symbol(sym).filter(|&c| !(c == '\'' && self.composing() && !self.wubi_code())) {
             return self.symbol_key(c, key);
@@ -2357,6 +2361,28 @@ impl<'e> Session<'e> {
     ///   （全角样式下有中文标点的换成中文标点，数字写法里的符号保持英文）
     /// - 没在输入：有中文标点的换成中文标点上屏；数字前面要补空格（汉字后面打数字）就自己上屏；
     ///   别的交给应用
+    /// 小键盘的点和运算符（#364）：小键盘是打数字用的，选了全角标点也给半角（3.14 不会成 3。14）。
+    /// 打字途中先上屏光标处的候选（和别的标点一样），再上屏这个符号；以前会话不接这个键，
+    /// 打了一半的拼音留在编辑区，符号插到了它前面。互译攒原文时进原文；别的时候交给应用自己打。
+    fn keypad_key(&mut self, c: char) -> bool {
+        if self.composing() {
+            for _ in 0..16 {
+                if !self.composing() {
+                    break;
+                }
+                self.commit_current();
+            }
+            self.emit(&c.to_string());
+            return true;
+        }
+        if self.translating() {
+            self.emit(&c.to_string());
+            return true;
+        }
+        self.last_char = Some(c);
+        false
+    }
+
     fn symbol_key(&mut self, c: char, key: &Key) -> bool {
         if key.modifiers & (modifier::CTRL | modifier::ALT | modifier::SUPER) != 0 {
             return false;
@@ -4091,6 +4117,18 @@ fn typed_key(sym: u32) -> bool {
             sym,
             keysym::KP_MULTIPLY | keysym::KP_ADD | keysym::KP_SUBTRACT | keysym::KP_DECIMAL | keysym::KP_DIVIDE
         )
+}
+
+/// 小键盘的点和运算符对应的半角字符（#364）。小键盘数字不在这里：它们和主键盘数字一样选词、进算式。
+fn keypad_symbol(sym: u32) -> Option<char> {
+    Some(match sym {
+        keysym::KP_DECIMAL => '.',
+        keysym::KP_ADD => '+',
+        keysym::KP_SUBTRACT => '-',
+        keysym::KP_MULTIPLY => '*',
+        keysym::KP_DIVIDE => '/',
+        _ => return None,
+    })
 }
 
 fn visible_symbol(sym: u32) -> Option<char> {

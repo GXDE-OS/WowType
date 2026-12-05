@@ -162,7 +162,7 @@ class WowTypeInputController: IMKInputController {
                 // 交给应用的键也记下来（读不到光标前的字时，20:22 的冒号要知道前面是数字）；
                 // 功能键、快捷键之后就不知道光标前是什么了
                 let shortcut = !key.modifiers.isDisjoint(with: [.control, .option, .command])
-                lastInserted = shortcut ? 0 : key.ascii.map { UInt32($0) } ?? 0
+                lastInserted = shortcut ? 0 : key.typedAscii.map { UInt32($0) } ?? 0
             }
             return handled
         default:
