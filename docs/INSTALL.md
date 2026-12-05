@@ -225,6 +225,23 @@ Arch 为 `/usr/lib/fcitx5`，Fedora / openSUSE 为 `/usr/lib64/fcitx5`。
 `scripts/package-rpm.sh "$version" dist/pkg`，其中 `version` 按上一节从 `core/Cargo.toml` 读取。
 Debian 打包还需要 `dpkg-dev`，Fedora 打包需要 `rpm-build`；两者都需要第 2 节的数据。
 
+Debian 系也可以用仓库自带的 `debian/` 目录走 Debian 标准的 `dpkg-buildpackage`
+（debhelper 流程，产物与 `package-deb.sh` 等价）：装好第 1 节的依赖再加
+`dpkg-dev debhelper`，在仓库根目录执行：
+
+```bash
+dpkg-buildpackage -us -uc -b
+sudo apt install ../wowtype_<版本>_<架构>.deb
+```
+
+`dist/data` 里缺词库时，构建过程会自动运行 `scripts/make-data.sh` 和
+`scripts/make-wubi.sh` 下载生成（需联网；已有数据则直接用，不会重复下载），
+不用先手动执行第 2 节的脚本。
+
+版本号取自 `debian/changelog`（`dch -v` 修改），不带发行版后缀；
+自带 rustc 低于 1.70（`core/Cargo.toml` 的 `rust-version`）的发行版（如老镜像的
+Ubuntu 22.04、Debian 12）用 rustup 装 Rust，并保证 `~/.cargo/bin` 在 PATH 里。
+
 只保留文字输入时，Rust 和 CMake 两侧一起关闭语音：
 
 ```bash

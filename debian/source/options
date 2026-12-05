@@ -1,0 +1,9 @@
+# dpkg-source 打源码包时跳过构建产物；dpkg-buildpackage -b 纯二进制构建用不到这些
+tar-ignore = target
+tar-ignore = dist
+tar-ignore = .git
+tar-ignore = .cargo-home
+tar-ignore = onetake
+tar-ignore = fcitx5-addon/build
+tar-ignore = fcitx5-addon/build-test
+tar-ignore = debian/build

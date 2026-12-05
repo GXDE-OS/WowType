@@ -1,0 +1,46 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: WowType
+Source: https://github.com/Gloridust/WowType
+#
+# WowType 本体在仓库里没有单独的 LICENSE 文件，按 core/Cargo.toml 和 README 的声明
+# 以 MIT OR Apache-2.0 双许可发布。词库等数据来自第三方，各文件的数据来源、版本和
+# 许可证全文出处随包安装在 /usr/share/doc/wowtype/ 的 DATA-SOURCE.txt、DATA-VERSION、
+# WUBI-SOURCE.txt（scripts/package-deb.sh 打包时会把数据文件的许可证全文嵌进 copyright，
+# 这里是等价的摘要）。
+
+Files: *
+Copyright: WowType contributors
+License: MIT or Apache-2.0
+
+Files: usr/share/wowtype/s2t.tsv
+Comment: 由 OpenCC 的字符表和词组表（STCharacters、STPhrases）生成（tools/opencc2tsv.py），
+ 版本见文件头，https://github.com/BYVoid/OpenCC
+License: Apache-2.0
+
+Files: usr/lib/*/fcitx5/libwowtype.so
+Comment: 编进去的 emoji 关键词（core/src/emoji/cldr.tsv）来自 Unicode CLDR 和 emoji-test.txt
+Copyright: 1991-2026 Unicode, Inc.
+License: Unicode-3.0
+ https://www.unicode.org/license.txt
+
+Files: usr/share/wowtype/lexicon.tsv usr/share/wowtype/english.txt
+Comment: 转换自雾凇拼音 rime-ice（https://github.com/iDvel/rime-ice），
+ 语料词频来自 Tatoeba（https://tatoeba.org，CC BY 2.0 FR），见 DATA-SOURCE.txt
+License: GPL-3.0
+
+Files: usr/share/wowtype/words.lm
+Copyright: WowType contributors; statistics derived from LCCC (thu-coai, MIT)
+ and Chinese Wikipedia (Wikipedia contributors, CC BY-SA 4.0)
+License: CC-BY-SA-4.0
+ https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Files: usr/share/wowtype/nnlm.bin
+Comment: WowType 自己训的整句增强模型（WTNN），训练语料同 words.lm；下载到了才打包
+Copyright: WowType contributors
+License: CC-BY-SA-4.0
+ https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Files: usr/share/wowtype/wubi86.tsv
+Comment: 五笔 86 码表，转换自 Rime 五笔字型 rime-wubi（https://github.com/rime/rime-wubi），
+ 来源和钉死的提交见 WUBI-SOURCE.txt
+License: LGPL-3.0

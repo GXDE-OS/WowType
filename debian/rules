@@ -1,0 +1,79 @@
+#!/usr/bin/make -f
+# 用 dpkg-buildpackage 构建 deb（debhelper 13）：
+#   dpkg-buildpackage -us -uc -b
+# 产物和 scripts/package-deb.sh 等价（同样的安装清单和依赖）；CI 发版仍走 package-deb.sh。
+# 词库不在仓库里：dist/data 缺数据时在 dh_auto_configure 阶段自动跑
+# scripts/make-data.sh 和 scripts/make-wubi.sh 下载生成（已有则直接用，不会重复下载）。
+# 固定 Release 构建（与 package-deb.sh 一致），不看 DEB_BUILD_OPTIONS 的 noopt。
+include /usr/share/dpkg/default.mk
+
+DATA := $(CURDIR)/dist/data
+# 两组分别对应 make-data.sh / make-wubi.sh，缺哪组补哪组；DATA-MANIFEST 缺了只重生成清单
+RIME_DATA := lexicon.tsv english.txt words.lm LICENSE SOURCE.txt VERSION
+WUBI_DATA := wubi86.tsv WUBI-LICENSE WUBI-SOURCE.txt WUBI-AUTHORS
+JOBS := $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+ifeq ($(JOBS),)
+JOBS := $(shell nproc)
+endif
+
+%:
+	dh $@
+
+override_dh_auto_clean:
+	rm -rf debian/build
+
+.PHONY: prepare-data
+prepare-data:
+	@set -e; \
+	need_rime=0; need_wubi=0; \
+	for f in $(RIME_DATA); do \
+	  test -f "$(DATA)/$$f" || need_rime=1; \
+	done; \
+	for f in $(WUBI_DATA); do \
+	  test -f "$(DATA)/$$f" || need_wubi=1; \
+	done; \
+	if [ "$$need_rime" = 0 ] && [ "$$need_wubi" = 0 ] && test -f "$(DATA)/DATA-MANIFEST"; then \
+	  echo "数据已在 $(DATA)，跳过下载"; \
+	  exit 0; \
+	fi; \
+	echo "dist/data 数据不齐，自动下载生成（需联网，词库和语言模型可能要几分钟）" >&2; \
+	if [ "$$need_rime" = 1 ]; then \
+	  echo "运行 scripts/make-data.sh"; \
+	  bash scripts/make-data.sh "" "$(DATA)"; \
+	fi; \
+	if [ "$$need_wubi" = 1 ]; then \
+	  echo "运行 scripts/make-wubi.sh"; \
+	  bash scripts/make-wubi.sh "" "$(DATA)"; \
+	fi; \
+	python3 tools/datamark.py manifest "$(DATA)" core/data/s2t.tsv >/dev/null
+
+override_dh_auto_configure: prepare-data
+	# 补齐后再核对一次（对应 package-deb.sh 的 check_data）
+	for f in $(RIME_DATA) $(WUBI_DATA) DATA-MANIFEST; do \
+	  test -f "$(DATA)/$$f" || \
+	    { echo "缺 $(DATA)/$$f（已尝试自动下载）" >&2; exit 1; }; \
+	done
+	cargo build --release --locked -p wowtype-core -j$(JOBS)
+	cmake -S fcitx5-addon -B debian/build -DCMAKE_BUILD_TYPE=Release \
+	  -DCMAKE_INSTALL_PREFIX=/usr -DWOWTYPE_VERSION=$(DEB_VERSION_UPSTREAM)
+
+override_dh_auto_build:
+	cmake --build debian/build -j$(JOBS)
+
+override_dh_auto_install:
+	DESTDIR=$(CURDIR)/debian/wowtype cmake --install debian/build
+	# 头文件只给开发用，不进包（package-deb.sh 同样不带）
+	rm -rf debian/wowtype/usr/include
+	# CMake 不管的三份文档和 README
+	install -Dm644 README.md debian/wowtype/usr/share/doc/wowtype/README.md
+	install -Dm644 $(DATA)/SOURCE.txt debian/wowtype/usr/share/doc/wowtype/DATA-SOURCE.txt
+	install -Dm644 $(DATA)/VERSION debian/wowtype/usr/share/doc/wowtype/DATA-VERSION
+	install -Dm644 $(DATA)/WUBI-SOURCE.txt debian/wowtype/usr/share/doc/wowtype/WUBI-SOURCE.txt
+	install -Dm644 $(DATA)/WUBI-AUTHORS debian/wowtype/usr/share/doc/wowtype/WUBI-AUTHORS
+
+# libwowtype.so 是 MODULE、没有 SONAME，不生成 shlibs
+override_dh_makeshlibs:
+
+# 文档保持原样，不 gzip（与 package-deb.sh 的产物一致）
+override_dh_compress:
+	dh_compress -XREADME.md -XDATA- -XWUBI-

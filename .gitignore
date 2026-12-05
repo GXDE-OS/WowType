@@ -43,6 +43,15 @@ fcitx5-addon/build-test/
 # 打包产物
 dist/
 
+# debhelper 构建产物（dpkg-buildpackage）
+debian/.debhelper/
+debian/build/
+debian/wowtype/
+debian/*.log
+debian/*.substvars
+debian/debhelper-build-stamp
+debian/files
+
 # onetake 宣发片工作目录（工具与成片都不入库）
 onetake/
 
