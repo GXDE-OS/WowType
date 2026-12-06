@@ -39,6 +39,22 @@ func runKeyTests() {
     }
 
     do {
+        // #375：「译」里译文还没出来时编辑区不能空着，不然这类应用把拼音字母、选词的空格又打进输入框
+        let translate = ["Translate": "True", "TranslateLocal": "False", "TranslateBaseUrl": "http://127.0.0.1:9/v1",
+                         "TranslateModel": "shelltest"]
+        let (c, f) = session(translate)
+        f.handlesConsumedKeysWithoutMarkedText = true
+        tapShift(c)
+        tapShift(c)
+        type(c, "nihao")
+        check(f.text == "ni'hao" && f.inserted.isEmpty, "「译」里打拼音：拼音在编辑区，没漏进输入框",
+              "「\(f.text)」 \(f.inserted)")
+        press(c, .space)
+        check(f.text == "你好" && f.inserted.isEmpty, "选词：编辑区是原文，空格没漏进输入框", "「\(f.text)」 \(f.inserted)")
+        press(c, .escape)
+    }
+
+    do {
         let (c, f) = session()
         type(c, "jintiantianqizhenbucuo")
         check(texts.first == "今天天气真不错", "长句整句第一个", "\(texts.prefix(3))")
