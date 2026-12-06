@@ -453,6 +453,26 @@ fn insertion_order_emoji_keycap_date_time() {
 }
 
 #[test]
+fn shuangpin_learns_the_candidate_reading() {
+    let lexicon = MemoryLexicon::from_tsv_str("xian\t先\t90000\nxi an\t西安\t30000\n").unwrap();
+    let mut engine = Engine::new(Arc::new(lexicon), Arc::new(BigramLm::default()));
+    engine.set_shuangpin(true);
+    engine.set_shuangpin_scheme(wowtype_core::shuangpin::Scheme::Xiaohe);
+    engine.set_shuangpin_abbrev(false);
+    let mut session = Session::new();
+    session.set_engine(Some(&engine));
+    for _ in 0..8 {
+        assert_eq!(type_keys(&mut session, "xm<sp>").commit.as_deref(), Some("先"));
+    }
+    assert!(engine.user_words().iter().any(|(pinyin, word, _)| {
+        pinyin == "xian" && word == "先"
+    }));
+    type_keys(&mut session, "xian");
+    assert_eq!(texts(&mut session).first().map(String::as_str), Some("西安"));
+    assert!(!texts(&mut session).iter().any(|word| word == "先"));
+}
+
+#[test]
 fn shuangpin_display_and_date_key() {
     // key_harness：「双拼编辑区显示全拼」；双拼时日期时间看首选的拼音
     let lexicon: Arc<dyn Lexicon> = Arc::new(MemoryLexicon::from_tsv_str(LEXICON).unwrap());
@@ -1707,6 +1727,53 @@ fn punctuation_after_digit_stays_ascii() {
     let mut session = with(engine());
     assert!(!type_keys(&mut session, "1").handled);
     assert_eq!(type_keys(&mut session, ")").commit.as_deref(), Some("）"));
+}
+
+/// #336：数字后面按标点保持半角（1,000 的逗号），紧接着退格删掉它、再按同一个键 —— 用户明摆着
+/// 不要半角，这次出中文标点（1，）。删掉重打来回几次都算，按了别的键才回到半角。
+#[test]
+fn retyping_punct_after_backspace_gives_fullwidth() {
+    use wowtype_core::session::key_hints::SURROUNDING;
+    let key = |c: char, prev: Option<char>| key_after(c, prev, SURROUNDING);
+    let bs = |prev: Option<char>| Key { prev_char: prev, hints: SURROUNDING, ..Key::press(keysym::BACKSPACE) };
+
+    // 1 , 退格 , → 1，
+    let mut session = with(engine());
+    assert!(!session.key(&key(',', Some('1'))).handled, "数字后面第一次还是半角（1,000）");
+    assert!(!session.key(&bs(Some(','))).handled, "退格交给应用");
+    let frame = session.key(&key(',', Some('1')));
+    assert_eq!((frame.commit.as_deref(), frame.cursor_delta), (Some("，"), 0), "退格重打：中文逗号");
+    // 中文逗号也不要了，退格删掉再按一次还是中文逗号（按了别的键才回到半角）
+    assert!(!session.key(&bs(Some('，'))).handled);
+    assert_eq!(session.key(&key(',', Some('1'))).commit.as_deref(), Some("，"), "还是中文逗号");
+
+    // 通用解法，别的数字写法里的标点一样：3.14 的点、20:22 的冒号、3~5 的波浪号
+    for (c, full) in [('.', "。"), (':', "："), ('~', "～")] {
+        let mut session = with(engine());
+        assert!(!session.key(&key(c, Some('3'))).handled, "{c}");
+        assert!(!session.key(&bs(Some(c))).handled, "{c}");
+        assert_eq!(session.key(&key(c, Some('3'))).commit.as_deref(), Some(full), "退格重打 {c}");
+    }
+
+    // 中间隔了别的键就不算（用户没说不要半角）
+    let mut session = with(engine());
+    assert!(!session.key(&key(',', Some('1'))).handled);
+    assert!(!session.key(&bs(Some(','))).handled);
+    assert!(!session.key(&key('3', Some('1'))).handled, "又打了个数字");
+    assert!(!session.key(&key(',', Some('3'))).handled, "3 后面照旧半角");
+
+    // 没有中文写法的符号退格重打也没用：% 只有半角（50%）
+    let mut session = with(engine());
+    assert!(!session.key(&key('%', Some('5'))).handled);
+    assert!(!session.key(&bs(Some('%'))).handled);
+    assert!(!session.key(&key('%', Some('5'))).handled);
+
+    // 半角样式：本来就都是半角，一字不变
+    let mut session = with(engine());
+    session.configure(Config { punct_style: PunctStyle::Halfwidth, ..Config::default() });
+    assert!(!session.key(&key(',', Some('1'))).handled);
+    assert!(!session.key(&bs(Some(','))).handled);
+    assert!(!session.key(&key(',', Some('1'))).handled);
 }
 
 #[test]
@@ -4601,4 +4668,40 @@ fn toolbar_empty_page_still_swallows_keys() {
     let frame = type_keys(&mut session, "<sp>");
     assert!(frame.handled);
     assert_eq!(session.open_panel(), None);
+}
+
+#[test]
+fn keypad_decimal_and_operators_stay_halfwidth() {
+    // #364：小键盘的点和运算符是打数字用的，会话不换成中文标点，交给应用自己打半角
+    // （macOS、Windows 外壳把它们报成小键盘的键，和 fcitx5 一样）；主键盘的点照旧是句号
+    for sym in [
+        keysym::KP_DECIMAL,
+        keysym::KP_ADD,
+        keysym::KP_SUBTRACT,
+        keysym::KP_MULTIPLY,
+        keysym::KP_DIVIDE,
+    ] {
+        let mut session = with(engine());
+        let frame = session.key(&Key::press(sym));
+        assert!(!frame.handled, "{sym:x}：没在打字时交给应用自己打");
+        assert_eq!(frame.commit, None);
+
+        // 打字途中会话不管（外壳吃掉这个键，编辑区和候选不动，key_harness 守着）
+        let mut session = with(engine());
+        type_keys(&mut session, "nihao");
+        let frame = session.key(&Key::press(sym));
+        assert!(!frame.handled && frame.commit.is_none() && session.composing(), "{sym:x}");
+    }
+    let mut session = with(engine());
+    assert_eq!(type_keys(&mut session, ".").commit.as_deref(), Some("。"));
+
+    // V 模式的算式里照旧进算式
+    let mut session = with(engine());
+    type_keys(&mut session, "v1");
+    session.key(&Key::press(keysym::KP_ADD));
+    type_keys(&mut session, "2");
+    session.key(&Key::press(keysym::KP_DECIMAL));
+    type_keys(&mut session, "5");
+    assert_eq!(session.frame(false).preedit, "v1+2.5");
+    assert_eq!(texts(&mut session)[0], "3.5");
 }

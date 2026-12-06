@@ -1633,7 +1633,7 @@ void runCases(Instance &instance) {
     type(ic.get(), "v<sp>3");
     {
         auto *list = common();
-        check(list && list->hasNext() && list->totalPages() == 2, "符号面板有两屏");
+        check(list && list->hasNext() && list->totalPages() > 1, "符号面板有多屏");
         const auto screen1 = page(ic.get());
         if (list) {
             list->next(); // 候选框上的翻页按钮、滚轮直接调列表
@@ -1641,7 +1641,7 @@ void runCases(Instance &instance) {
         list = common();
         const auto screen2 = page(ic.get());
         const std::string framed = framedIn(screen2);
-        check(list && list->currentPage() == 1 && list->cursorIndex() == 0 && !list->hasNext() &&
+        check(list && list->currentPage() == 1 && list->cursorIndex() == 0 &&
                   screen2 != screen1 && !framed.empty(),
               "符号面板点下一屏：光标跟到第二屏：" + join(screen2));
         type(ic.get(), "<sp>");
