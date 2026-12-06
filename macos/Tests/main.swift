@@ -1790,13 +1790,14 @@ do {
     // 打的字攒成原文，不上屏；停 0.5 秒才发请求，译文边出边写在编辑区，回车上屏译文
     let r = translateRig()
     type(r.c, "nihao")
-    check(r.client.marked.isEmpty && r.source == "ni'hao", "译：拼音在候选框顶上，编辑区留给译文",
+    // 译文没出来时编辑区放原文 + 拼音，不能空着：Electron、微信这类应用会把吃掉的键再打一遍（#375）
+    check(r.client.marked == "ni'hao" && r.source == "ni'hao", "译：拼音在候选框顶上，译文没出来时编辑区是拼音",
           "\(r.client.marked) / \(r.source)")
     check(r.client.page?.translate?.title == "中→英 互译：" && r.client.page?.texts.first == "你好",
           "候选框顶上是方向，下面照常是候选", "\(r.client.page?.translate?.title ?? "")")
     _ = r.c.handle(.char(" "))
-    check(r.client.committed.isEmpty && r.c.translateSource == "你好" && r.source == "你好",
-          "选的词进原文，不上屏", "\(r.client.committed) / \(r.c.translateSource)")
+    check(r.client.committed.isEmpty && r.c.translateSource == "你好" && r.source == "你好" && r.client.marked == "你好",
+          "选的词进原文，不上屏，译文没出来时编辑区是原文", "\(r.client.committed) / \(r.c.translateSource) / \(r.client.marked)")
     check(r.pollRequests.count == 1 && r.status == "翻译中…", "原文变了叫外壳开始轮询",
           "\(r.pollRequests.count) \(r.status)")
     check(r.tick(0.2) && r.t.started.isEmpty, "0.5 秒内不发请求")
@@ -1884,8 +1885,8 @@ do {
     _ = r.c.handle(.char(" "))
     r.tick(0.6)
     r.t.fail("翻译失败：连不上服务器")
-    check(!r.tick() && r.status == "翻译失败：连不上服务器（回车重试）" && r.client.marked.isEmpty,
-          "出错写在底下", r.status)
+    check(!r.tick() && r.status == "翻译失败：连不上服务器（回车重试）" && r.client.marked == "你好",
+          "出错写在底下，编辑区还是原文", "\(r.status) / \(r.client.marked)")
     _ = r.c.handle(.key(Keysym.returnKey))
     check(r.t.started == ["你好", "你好"] && r.status == "翻译中…好了就上屏", "回车重试", "\(r.t.started) \(r.status)")
     r.t.fail("翻译失败：连不上服务器")
