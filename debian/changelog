@@ -1,6 +1,16 @@
+wowtype (0.7.18) unstable; urgency=medium
+
+  * 与 core/Cargo.toml、fcitx5-addon 的 0.7.18 对应。
+  * 跟随上游 0.7.17 / 0.7.18：符号表补全、小键盘的点和运算符一律半角、
+    数字后逗号退格重打（#336）、双拼音节边界、KDE 的 QT_IM_MODULE 提示；
+    macOS 26 程序化切输入法、macOS「译」里拼音不再残留在输入框（#375）、
+    macOS 工具栏按键不再漏进微信和 IDEA、Windows 开机后 Chrome 里能打字等。
+
+ -- shenmo <shenmo@spark-app.store>  Mon, 07 Dec 2026 20:12:00 +0800
+
 wowtype (0.7.16) unstable; urgency=medium
 
-  * 与 core/Cargo.toml、fcitx5-addon 的 0.7.14 对应。
+  * 与 core/Cargo.toml、fcitx5-addon 的 0.7.16 对应。
   * 新增 debian/ 目录：用 dpkg-buildpackage 构建 deb，产物与
     scripts/package-deb.sh 等价；CI 发版仍走 package-deb.sh。
   * dist/data 缺数据时 dpkg-buildpackage 自动下载生成词库，不用预先跑脚本。
