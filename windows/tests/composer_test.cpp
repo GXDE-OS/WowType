@@ -242,6 +242,10 @@ int main(int argc, char **argv) {
         check(translateVirtualKey(vk::returnKey, 0, 0, true)->keysym == keysym::keypadEnter, "小键盘回车");
         check(translateVirtualKey(vk::back, 8, 0, false)->keysym == keysym::backspace, "退格");
         check(translateVirtualKey(vk::numpad0 + 3, U'3', mod::numlock, false)->keysym == '3', "小键盘 3");
+        // 小键盘的点和运算符报成小键盘的键，会话给半角（#364）
+        const auto kpDot = translateVirtualKey(vk::decimal, U'.', mod::numlock, false);
+        check(kpDot && kpDot->keysym == keysym::keypadDecimal && kpDot->typedAscii() == '.', "小键盘的点");
+        check(translateVirtualKey(vk::add, U'+', mod::numlock, false)->keysym == keysym::keypadAdd, "小键盘的加号");
         check(translateVirtualKey(vk::next, 0, 0, true)->keysym == keysym::pageDown, "Page Down");
         check(!translateVirtualKey(0x70 /* F1 */, 0, 0, false), "F1 翻不出来");
         check(!translateVirtualKey('E', U'é', 0, false), "非 ASCII 的字符翻不出来");
