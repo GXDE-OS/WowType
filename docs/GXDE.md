@@ -9,7 +9,6 @@
 |---|---|
 | `debian/` | Debian 标准打包（`dpkg-buildpackage`）；产物与 `scripts/package-deb.sh` 等价，另加下面两样 GXDE 默认值 |
 | `.github/workflows/program-builder.yml` | 走 GXDE 的 building-deb 构建；上游的 `ci.yml`、`telegram-*.yml` 不再使用 |
-| `settings/wowtype-config` | `gxde_keeps_qt_im_module` / `qt_im_module_hint_needed`：GXDE 必须保留 `QT_IM_MODULE`，不显示上游那条「去掉 QT_IM_MODULE」的提示 |
 | `docs/INSTALL.md` | 多一节 Debian 标准构建 |
 | `debian/gxde/profile` | 系统默认的 fcitx5 输入法列表（新用户免「一键设置」） |
 | `wowtype-data-wanxiang` 包 | 万象词库 + `/etc/xdg/fcitx5/conf/wowtype.conf`，默认词库用万象 |
@@ -57,7 +56,12 @@ git merge vX.Y.Z
 - 包里的 [`debian/gxde/profile`](../debian/gxde/profile) 装到 `/etc/xdg/fcitx5/profile`。
   fcitx5 的 profile 走 `PkgConfig` 查找：用户没有 `~/.config/fcitx5/profile` 时读
   `XDG_CONFIG_DIRS`（默认 `/etc/xdg`）下 fcitx5 的那份，所以新用户（GXDE 预装、全新安装）直接就有
-  `keyboard-us + wowtype`，`DefaultIM=wowtype`。
+  `keyboard-us + pinyin + wowtype`，`DefaultIM=wowtype`。列表里留着 pinyin，是因为 GXDE 的 ISO
+  会装 fcitx5-chinese-addons，只用 `keyboard-us + wowtype` 会把发行版默认的中文输入法挤掉；
+  没装对应引擎时 fcitx5 会把该项去掉。
+- `gxde-iso-builder` 只负责装 `fcitx5`、`fcitx5-chinese-addons`、`wowtype` 这些包，不写任何 fcitx5
+  profile；`/usr/share/fcitx5/default/zh_CN`（fcitx5-data 的默认输入法）不能由 wowtype 覆盖
+  （会文件冲突），所以系统默认 profile 只能放在这里，或者在 ISO 里另做。
 - 用户已经有自己的 profile 时不覆盖，保持原样；装完的通知（`postinst` 里的 `--notify-setup`）
   照旧提示去点「一键设置」。fcitx5 正在跑时不能直接改 profile（它退出时会写回），所以不做静默追加。
 - 校验：`dpkg-deb -c wowtype_*.deb | grep xdg/fcitx5/profile`；新建一个没有 `~/.config/fcitx5`
@@ -79,15 +83,3 @@ git merge vX.Y.Z
   `wanxiang_lexicon_path()`（切万象时优先用户目录、其次系统目录）。上游改了这几处要重新对一遍。
 - 校验：`dpkg-deb -c wowtype-data-wanxiang_*.deb`；在没配置过的用户下
   `wowtype-config --diagnostics` 里「词库」应为「万象」。
-
-## QT_IM_MODULE 提示（GXDE 补丁）
-
-- GXDE 的 `/etc/profile.d/im-config_wayland.sh` 经 im-config 给会话导出 `QT_IM_MODULE=fcitx`；
-  去掉后 XWayland 应用（WPS 等）不能输中文，所以这个变量必须留着。
-- 上游 0.7.17 加的提示只在「KDE 桌面 + kwinrc 的 `[Wayland] InputMethod` 是 fcitx」时出现，
-  GXDE（`XDG_CURRENT_DESKTOP=GXDE`）本来就不会显示。
-- `gxde_keeps_qt_im_module()` 按 `/etc/os-release` 的 `ID=GXDE` 再兜一层：GXDE 上不管桌面是什么，
-  `qt_im_module_hint_needed()` 都返回 False，提示（`--setup` 的输出、诊断信息、设置第一页的提示行）
-  都不会自动出现。
-- 上游以后如果改了这段判断，合并时保住 `qt_im_module_hint_needed` 的调用点（或把这段判断挪到
-  新的入口），并在 `settings/wowtype-config --self-test` 里重新过一遍 `gxde=True` 的断言。
