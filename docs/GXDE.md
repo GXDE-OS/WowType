@@ -7,7 +7,7 @@
 
 | 位置 | 内容 |
 |---|---|
-| `debian/` | Debian 标准打包（`dpkg-buildpackage`），产物与 `scripts/package-deb.sh` 等价 |
+| `debian/` | Debian 标准打包（`dpkg-buildpackage`）；产物与 `scripts/package-deb.sh` 等价，另加下面两样 GXDE 默认值 |
 | `.github/workflows/program-builder.yml` | 走 GXDE 的 building-deb 构建；上游的 `ci.yml`、`telegram-*.yml` 不再使用 |
 | `settings/wowtype-config` | `gxde_keeps_qt_im_module` / `qt_im_module_hint_needed`：GXDE 必须保留 `QT_IM_MODULE`，不显示上游那条「去掉 QT_IM_MODULE」的提示 |
 | `docs/INSTALL.md` | 多一节 Debian 标准构建 |
@@ -34,8 +34,9 @@ git merge vX.Y.Z
 ```
 
 - 冲突只该出现在 GXDE 自维护的文件（`debian/`、`.github/workflows/`、`docs/INSTALL.md`、
-  `scripts/package-deb.sh` 里的 postinst 副本）。源码文件冲突说明上游改到了 GXDE 补丁附近，
-  需要人工看一遍再合。
+  `scripts/package-deb.sh` 里的 postinst 副本）。`settings/wowtype-config` 里的 GXDE 改动
+  （见下面几节）也可能和上游撞上，冲突时两边的意图都要保住；其他源码文件冲突说明上游动到了
+  补丁附近，需要人工看一遍再合。
 - `.github/workflows/ci.yml` 保持删除（GXDE 用 `program-builder.yml`）。
 - 在 `debian/changelog` 最上面加新版本条目，作者写 `shenmo <shenmo@spark-app.store>`；
   上游版本号部分要和 `core/Cargo.toml`、`sync/`、`voice/`、`voice-daemon/`、
