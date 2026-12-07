@@ -1961,6 +1961,20 @@ def qt_im_module_conflict(value, launcher=kwin_input_method):
     return (value or "").strip().lower() in ("fcitx", "fcitx5") and bool(launcher())
 
 
+# GXDE 本地改动（见 docs/GXDE.md）：GXDE 的 im-config_wayland.sh 必须给会话导出
+# QT_IM_MODULE=fcitx，不然 XWayland 应用（WPS 等）打不了中文。上游的「去掉 QT_IM_MODULE」
+# 提示只针对 KDE + KWin 拉起 fcitx5，这里再按发行版兜一层：GXDE 上不管桌面是什么都不自动显示。
+def gxde_keeps_qt_im_module():
+    return read_os_release().get("ID", "").upper() == "GXDE"
+
+
+def qt_im_module_hint_needed(value, gxde=None, launcher=kwin_input_method):
+    """要不要显示「会话里多设了 QT_IM_MODULE」的提示。GXDE 必须留着这个变量，不显示。"""
+    if gxde is None:
+        gxde = gxde_keeps_qt_im_module()
+    return not gxde and qt_im_module_conflict(value, launcher)
+
+
 def _kwinrc_has_user_input_method():
     """用户自己的 kwinrc 里有没有写 InputMethod（没有的话值来自 /etc/xdg 等系统默认）。"""
     try:
@@ -2472,7 +2486,7 @@ def setup_cli(args):
                  or ask_terminal(question, yes))
     code = run_setup(action, confirmed, first, lambda text: print(f"WowType：{text}"),
                      allow_restart, framework_hint(im_allowed))
-    if qt_im_module_conflict(os.environ.get("QT_IM_MODULE")):
+    if qt_im_module_hint_needed(os.environ.get("QT_IM_MODULE")):
         print(f"WowType：{QT_IM_MODULE_HINT}。见 {INSTALL_GUIDE}")
     log(f"一键设置（命令行）：{action}，结果 {code}")
     return code
@@ -2678,7 +2692,7 @@ def collect_diagnostics():
     for key in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "LANG", "GTK_IM_MODULE",
                 "QT_IM_MODULE", "XMODIFIERS"):
         add(f"{key}={os.environ.get(key, '')}")
-    if qt_im_module_conflict(os.environ.get("QT_IM_MODULE")):
+    if qt_im_module_hint_needed(os.environ.get("QT_IM_MODULE")):
         add("注意：KWin 启动的 fcitx5，不该设 QT_IM_MODULE=fcitx")
     add("")
 
@@ -4528,6 +4542,10 @@ def setup_self_test():
     for value in (None, "", "wayland", "ibus"):  # 变量没问题就不去跑 kreadconfig
         assert not qt_im_module_conflict(value, lambda: 1 / 0), value
     assert "QT_IM_MODULE" in QT_IM_MODULE_HINT and "fcitx5-autostart" in QT_IM_MODULE_HINT
+    # GXDE 本地改动：GXDE 必须保留 QT_IM_MODULE（XWayland 的 WPS 靠它输中文），提示不自动显示
+    assert not qt_im_module_hint_needed("fcitx", gxde=True, launcher=lambda: launcher)
+    assert qt_im_module_hint_needed("fcitx", gxde=False, launcher=lambda: launcher)
+    assert not qt_im_module_hint_needed(None, gxde=False, launcher=lambda: 1 / 0)
     # fcitx5 全局配置：换掉 AltTriggerKeys，别的原样
     text = ("[Hotkey]\nTriggerKeys=\nEnumerateWithTriggerKeys=True\n\n[Hotkey/AltTriggerKeys]\n0=Shift_L\n\n"
             "[Behavior]\nActiveByDefault=False\n")
@@ -7455,9 +7473,11 @@ class SettingsWindow(Adw.ApplicationWindow):
                  Gio.DBusCallFlags.NO_AUTO_START, 2000, None, finished)
 
     def refresh_qt_im_module_hint(self):
-        """KDE Wayland 上会话设了 QT_IM_MODULE=fcitx 时，第一页说一声（要跑 kreadconfig，放到线程里）。"""
+        """KDE Wayland 上会话设了 QT_IM_MODULE=fcitx 时，第一页说一声（要跑 kreadconfig，放到线程里）。
+
+        GXDE 上不显示：GXDE 必须留着 QT_IM_MODULE（见 qt_im_module_hint_needed / docs/GXDE.md）。"""
         def work():
-            if qt_im_module_conflict(os.environ.get("QT_IM_MODULE")):
+            if qt_im_module_hint_needed(os.environ.get("QT_IM_MODULE")):
                 GLib.idle_add(lambda: self.qt_im_module_row.set_visible(True) and False)
         threading.Thread(target=work, daemon=True).start()
 
