@@ -44,3 +44,11 @@ Files: usr/share/wowtype/wubi86.tsv
 Comment: 五笔 86 码表，转换自 Rime 五笔字型 rime-wubi（https://github.com/rime/rime-wubi），
  来源和钉死的提交见 WUBI-SOURCE.txt
 License: LGPL-3.0
+
+Files: usr/share/wowtype/dicts/wanxiang/*
+Comment: 万象拼音（rime_wanxiang，https://github.com/amzxyz/rime_wanxiang）转换的词库，
+ 由 scripts/make-wanxiang.sh 生成，GXDE 的 wowtype-data-wanxiang 包随包安装；
+ 来源和版本见同目录的 SOURCE.txt
+Copyright: amzxyz and rime_wanxiang contributors
+License: CC-BY-4.0
+ https://creativecommons.org/licenses/by/4.0/legalcode

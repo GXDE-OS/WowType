@@ -1,0 +1,25 @@
+# GXDE：系统默认的 fcitx5 输入法列表。
+# 用户还没有 ~/.config/fcitx5/profile 时用这份（fcitx5 按 XDG_CONFIG_DIRS 找 /etc/xdg/fcitx5/profile），
+# 装完 wowtype 不用再手动「一键设置」；用户已有的 profile 不会被覆盖。
+[Groups/0]
+# Group Name
+Name=Default
+# Layout
+Default Layout=us
+# Default Input Method
+DefaultIM=wowtype
+
+[Groups/0/Items/0]
+# Name
+Name=keyboard-us
+# Layout
+Layout=
+
+[Groups/0/Items/1]
+# Name
+Name=wowtype
+# Layout
+Layout=
+
+[GroupOrder]
+0=Default

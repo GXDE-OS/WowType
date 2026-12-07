@@ -34,7 +34,7 @@ Depends: ${misc:Depends},
          python3-gi-cairo,
          gir1.2-gtk-4.0,
          gir1.2-adw-1
-Recommends: fonts-noto-color-emoji, curl
+Recommends: fonts-noto-color-emoji, curl, wowtype-data-wanxiang
 # 以前的词库单独包；apt 装新包时顺手删掉（同 package-deb.sh）
 Conflicts: wowtype-data-rime-ice
 Replaces: wowtype-data-rime-ice
@@ -44,3 +44,15 @@ Description: WeChat-style pinyin input method for fcitx5
  自带雾凇拼音（rime-ice）词库、词级语言模型、整句增强模型和五笔 86 码表（rime-wubi）。
  装完打开应用菜单的「WowType 设置」点第一页的「一键设置」（或运行
  wowtype-config --setup）。
+
+Package: wowtype-data-wanxiang
+Section: utils
+Architecture: all
+Depends: ${misc:Depends},
+         wowtype (>= ${source:Version})
+Description: WowType default lexicon: Wanxiang Pinyin (CC BY 4.0)
+ GXDE 的 WowType 默认词库包：由万象拼音（rime_wanxiang，CC BY 4.0）转换的词库，约 20 MB。
+ 装了以后 /etc/xdg/fcitx5/conf/wowtype.conf 把默认词库指向这份，新用户不用联网下载；
+ 已经有 wowtype.conf 的用户保持自己的选择，可以在「WowType 设置 → 输入 → 词库」里切回雾凇拼音。
+ .
+ 数据来源和许可证见 /usr/share/wowtype/dicts/wanxiang/SOURCE.txt 和 LICENSE。

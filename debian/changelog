@@ -1,3 +1,17 @@
+wowtype (0.7.18-1) unstable; urgency=medium
+
+  * GXDE：装完默认就在 fcitx5 输入法列表里：包里的 /etc/xdg/fcitx5/profile
+    只对还没有自己的 profile 的用户生效，已有配置不动。
+  * GXDE：新增 wowtype-data-wanxiang 包（万象拼音，约 20 MB），
+    /etc/xdg/fcitx5/conf/wowtype.conf 把它设成默认词库；已经有 wowtype.conf
+    的用户保持原设置，在「WowType 设置 → 输入 → 词库」里可以切回雾凇。
+  * GXDE：GXDE 上不再显示「去掉 QT_IM_MODULE」的提示：GXDE 必须保留
+    QT_IM_MODULE=fcitx，XWayland 应用（WPS 等）才能输中文。
+  * 源码格式改成 3.0 (quilt)，从这一版开始用 Debian revision（-1）；
+    构建仍是 dpkg-buildpackage -b，不需要 orig tarball。
+
+ -- shenmo <shenmo@spark-app.store>  Mon, 07 Dec 2026 20:50:00 +0800
+
 wowtype (0.7.18) unstable; urgency=medium
 
   * 与 core/Cargo.toml、fcitx5-addon 的 0.7.18 对应。

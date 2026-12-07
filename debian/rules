@@ -1,9 +1,11 @@
 #!/usr/bin/make -f
 # 用 dpkg-buildpackage 构建 deb（debhelper 13）：
 #   dpkg-buildpackage -us -uc -b
-# 产物和 scripts/package-deb.sh 等价（同样的安装清单和依赖）；CI 发版仍走 package-deb.sh。
+# 产物和 scripts/package-deb.sh 等价，另外带 GXDE 自己的两样东西（见 docs/GXDE.md）：
+#   - /etc/xdg/fcitx5/profile：系统默认输入法列表（只对还没有 profile 的用户生效）
+#   - wowtype-data-wanxiang 包：万象词库和 /etc/xdg/fcitx5/conf/wowtype.conf（默认词库）
 # 词库不在仓库里：dist/data 缺数据时在 dh_auto_configure 阶段自动跑
-# scripts/make-data.sh 和 scripts/make-wubi.sh 下载生成（已有则直接用，不会重复下载）。
+# scripts/make-data.sh、scripts/make-wubi.sh 和 scripts/make-wanxiang.sh 下载生成（已有则直接用，不会重复下载）。
 # 固定 Release 构建（与 package-deb.sh 一致），不看 DEB_BUILD_OPTIONS 的 noopt。
 include /usr/share/dpkg/default.mk
 
@@ -11,6 +13,9 @@ DATA := $(CURDIR)/dist/data
 # 两组分别对应 make-data.sh / make-wubi.sh，缺哪组补哪组；DATA-MANIFEST 缺了只重生成清单
 RIME_DATA := lexicon.tsv english.txt words.lm LICENSE SOURCE.txt VERSION
 WUBI_DATA := wubi86.tsv WUBI-LICENSE WUBI-SOURCE.txt WUBI-AUTHORS
+# GXDE 的万象词库包（wowtype-data-wanxiang），由 make-wanxiang.sh 生成
+WANXIANG := $(CURDIR)/dist/wanxiang
+WANXIANG_DATA := lexicon.tsv LICENSE SOURCE.txt VERSION
 JOBS := $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
 ifeq ($(JOBS),)
 JOBS := $(shell nproc)
@@ -25,18 +30,21 @@ override_dh_auto_clean:
 .PHONY: prepare-data
 prepare-data:
 	@set -e; \
-	need_rime=0; need_wubi=0; \
+	need_rime=0; need_wubi=0; need_wanxiang=0; \
 	for f in $(RIME_DATA); do \
 	  test -f "$(DATA)/$$f" || need_rime=1; \
 	done; \
 	for f in $(WUBI_DATA); do \
 	  test -f "$(DATA)/$$f" || need_wubi=1; \
 	done; \
-	if [ "$$need_rime" = 0 ] && [ "$$need_wubi" = 0 ] && test -f "$(DATA)/DATA-MANIFEST"; then \
-	  echo "数据已在 $(DATA)，跳过下载"; \
+	for f in $(WANXIANG_DATA); do \
+	  test -f "$(WANXIANG)/$$f" || need_wanxiang=1; \
+	done; \
+	if [ "$$need_rime" = 0 ] && [ "$$need_wubi" = 0 ] && [ "$$need_wanxiang" = 0 ] && test -f "$(DATA)/DATA-MANIFEST"; then \
+	  echo "数据已在 $(DATA) 和 $(WANXIANG)，跳过下载"; \
 	  exit 0; \
 	fi; \
-	echo "dist/data 数据不齐，自动下载生成（需联网，词库和语言模型可能要几分钟）" >&2; \
+	echo "数据不齐，自动下载生成（需联网，词库和语言模型可能要几分钟）" >&2; \
 	if [ "$$need_rime" = 1 ]; then \
 	  echo "运行 scripts/make-data.sh"; \
 	  bash scripts/make-data.sh "" "$(DATA)"; \
@@ -45,6 +53,10 @@ prepare-data:
 	  echo "运行 scripts/make-wubi.sh"; \
 	  bash scripts/make-wubi.sh "" "$(DATA)"; \
 	fi; \
+	if [ "$$need_wanxiang" = 1 ]; then \
+	  echo "运行 scripts/make-wanxiang.sh"; \
+	  bash scripts/make-wanxiang.sh "" "$(WANXIANG)"; \
+	fi; \
 	python3 tools/datamark.py manifest "$(DATA)" core/data/s2t.tsv >/dev/null
 
 override_dh_auto_configure: prepare-data
@@ -52,6 +64,10 @@ override_dh_auto_configure: prepare-data
 	for f in $(RIME_DATA) $(WUBI_DATA) DATA-MANIFEST; do \
 	  test -f "$(DATA)/$$f" || \
 	    { echo "缺 $(DATA)/$$f（已尝试自动下载）" >&2; exit 1; }; \
+	done
+	for f in $(WANXIANG_DATA); do \
+	  test -f "$(WANXIANG)/$$f" || \
+	    { echo "缺 $(WANXIANG)/$$f（已尝试自动下载）" >&2; exit 1; }; \
 	done
 	cargo build --release --locked -p wowtype-core -j$(JOBS)
 	cmake -S fcitx5-addon -B debian/build -DCMAKE_BUILD_TYPE=Release \
@@ -70,6 +86,15 @@ override_dh_auto_install:
 	install -Dm644 $(DATA)/VERSION debian/wowtype/usr/share/doc/wowtype/DATA-VERSION
 	install -Dm644 $(DATA)/WUBI-SOURCE.txt debian/wowtype/usr/share/doc/wowtype/WUBI-SOURCE.txt
 	install -Dm644 $(DATA)/WUBI-AUTHORS debian/wowtype/usr/share/doc/wowtype/WUBI-AUTHORS
+	# GXDE：系统默认的 fcitx5 输入法列表（用户没有自己的 profile 时才读）
+	install -Dm644 debian/gxde/profile debian/wowtype/etc/xdg/fcitx5/profile
+	# GXDE：万象词库单独成包，并把它设成系统默认词库（用户改过设置后以用户配置为准）
+	install -Dm644 debian/gxde/wanxiang.conf \
+	  debian/wowtype-data-wanxiang/etc/xdg/fcitx5/conf/wowtype.conf
+	for f in $(WANXIANG_DATA); do \
+	  install -Dm644 "$(WANXIANG)/$$f" \
+	    debian/wowtype-data-wanxiang/usr/share/wowtype/dicts/wanxiang/$$f; \
+	done
 
 # libwowtype.so 是 MODULE、没有 SONAME，不生成 shlibs
 override_dh_makeshlibs:
