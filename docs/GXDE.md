@@ -56,10 +56,9 @@ git merge vX.Y.Z
 - 包里的 [`debian/gxde/profile`](../debian/gxde/profile) 装到 `/etc/xdg/fcitx5/profile`。
   fcitx5 的 profile 走 `PkgConfig` 查找：用户没有 `~/.config/fcitx5/profile` 时读
   `XDG_CONFIG_DIRS`（默认 `/etc/xdg`）下 fcitx5 的那份，所以新用户（GXDE 预装、全新安装）直接就有
-  `keyboard-us + pinyin + wowtype`，`DefaultIM=wowtype`。列表里留着 pinyin，是因为 GXDE 的 ISO
-  会装 fcitx5-chinese-addons，只用 `keyboard-us + wowtype` 会把发行版默认的中文输入法挤掉；
-  没装对应引擎时 fcitx5 会把该项去掉。
-- `gxde-iso-builder` 只负责装 `fcitx5`、`fcitx5-chinese-addons`、`wowtype` 这些包，不写任何 fcitx5
+  `keyboard-us + wowtype`，`DefaultIM=wowtype`。WowType 架构的 ISO 不再安装
+  fcitx5-chinese-addons，所以默认列表里不再有 pinyin；没有 WowType 的架构仍保留中文输入法兜底。
+- `gxde-iso-builder` 在 WowType 架构上只装 `fcitx5`、`wowtype` 这些包，不写任何 fcitx5
   profile；`/usr/share/fcitx5/default/zh_CN`（fcitx5-data 的默认输入法）不能由 wowtype 覆盖
   （会文件冲突），所以系统默认 profile 只能放在这里，或者在 ISO 里另做。
 - 用户已经有自己的 profile 时不覆盖，保持原样；装完的通知（`postinst` 里的 `--notify-setup`）

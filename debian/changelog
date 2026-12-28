@@ -1,3 +1,10 @@
+wowtype (0.7.18-3) unstable; urgency=medium
+
+  * GXDE：默认输入法列表改为只有 keyboard-us + wowtype，不再保留 pinyin；
+    WowType 架构的 GXDE ISO 也不再安装 fcitx5-chinese-addons。
+
+ -- shenmo <shenmo@spark-app.store>  Mon, 28 Dec 2026 23:46:00 +0800
+
 wowtype (0.7.18-2) unstable; urgency=medium
 
   * GXDE：装完默认就在 fcitx5 输入法列表里：包里的 /etc/xdg/fcitx5/profile
